@@ -27,6 +27,7 @@
 		EDF0F0D030791DD400EF638C /* EventBall.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EventBall.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		EDF0F0DD30791DD900EF638C /* EventBallTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EventBallTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		EDF0F0E730791DD900EF638C /* EventBallUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = EventBallUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		EDF0F0FA307920E900EF638C /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -43,6 +44,11 @@
 		EDF0F0EA30791DD900EF638C /* EventBallUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = EventBallUITests;
+			sourceTree = "<group>";
+		};
+		EDF0F0F9307920E900EF638C /* docs */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = docs;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -69,6 +75,8 @@
 		EDF0F0C730791DD400EF638C = {
 			isa = PBXGroup;
 			children = (
+				EDF0F0F9307920E900EF638C /* docs */,
+				EDF0F0FA307920E900EF638C /* README.md */,
 				EDF0F0D230791DD400EF638C /* EventBall */,
 				EDF0F0E030791DD900EF638C /* EventBallTests */,
 				EDF0F0EA30791DD900EF638C /* EventBallUITests */,
