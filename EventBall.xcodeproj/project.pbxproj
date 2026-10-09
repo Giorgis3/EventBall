@@ -6,6 +6,10 @@
 	objectVersion = 110;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		ED85394B30792BE300FBC25C /* EventBallCore in Frameworks */ = {isa = PBXBuildFile; productRef = ED85394A30792BE300FBC25C /* EventBallCore */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		EDF0F0DE30791DD900EF638C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -57,6 +61,7 @@
 		EDF0F0CD30791DD400EF638C /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				ED85394B30792BE300FBC25C /* EventBallCore in Frameworks */,
 			);
 		};
 		EDF0F0DA30791DD900EF638C /* Frameworks */ = {
@@ -111,6 +116,9 @@
 				EDF0F0D230791DD400EF638C /* EventBall */,
 			);
 			name = EventBall;
+			packageProductDependencies = (
+				ED85394A30792BE300FBC25C /* EventBallCore */,
+			);
 			productName = EventBall;
 			productReference = EDF0F0D030791DD400EF638C /* EventBall.app */;
 			productType = "com.apple.product-type.application";
@@ -189,6 +197,9 @@
 			);
 			mainGroup = EDF0F0C730791DD400EF638C;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				ED85394930792BE300FBC25C /* XCLocalSwiftPackageReference "EventBallCore" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = EDF0F0D130791DD400EF638C /* Products */;
 			projectDirPath = "";
@@ -556,6 +567,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		ED85394930792BE300FBC25C /* XCLocalSwiftPackageReference "EventBallCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = EventBallCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		ED85394A30792BE300FBC25C /* EventBallCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = EventBallCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = EDF0F0C830791DD400EF638C /* Project object */;
 	validationLevel = 1;
