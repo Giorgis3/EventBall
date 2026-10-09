@@ -70,7 +70,7 @@ public struct MatchEvent: Identifiable, Codable, Hashable, Sendable {
 
 /// How an event changes who has the ball.
 public enum PossessionEffect: Hashable, Sendable {
-    /// Possession stays as it was (shot, card).
+    /// Possession stays as it was (shot on target or blocked, card).
     case unchanged
     /// The given team has the ball immediately (kick-off, possession).
     case give(Team)
@@ -89,7 +89,12 @@ extension MatchEvent {
         switch type {
         case .deadBall:
             return .dead
-        case .shot, .card:
+        case .shot:
+            // Off target: assume the ball went out for a goal kick to the other team.
+            // If it was a corner instead, tapping Corner overrides this.
+            guard detail == .offTarget, let team else { return .unchanged }
+            return .awaitRestart(team.opponent)
+        case .card:
             return .unchanged
         case .kickOff, .possession:
             guard let team else { return .unchanged }
@@ -121,8 +126,10 @@ public struct RestartTimeouts: Codable, Hashable, Sendable {
     public static let standard = RestartTimeouts()
 
     /// The timeout for a restart event type, or `nil` for types that don't start a restart.
+    /// An off-target shot uses the goal kick timeout.
     public func timeout(for type: EventType) -> TimeInterval? {
         switch type {
+        case .shot: return goalKick
         case .throwIn: return throwIn
         case .goalKick: return goalKick
         case .corner: return corner
