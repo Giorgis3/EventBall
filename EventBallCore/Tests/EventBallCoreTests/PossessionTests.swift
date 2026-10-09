@@ -182,6 +182,43 @@ struct PossessionRuleTests {
         #expect(log.stats().us.shotsOnTarget == 0)
     }
 
+    @Test func offTargetShotMeansGoalKickForOpponent() {
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.shot, team: .us, detail: .offTarget, at: 30)
+        log.endPeriod(at: 100)
+        let stats = log.stats()
+        #expect(stats.us.possessionTime == 30)
+        #expect(stats.deadTime == 20)            // goal kick timeout
+        #expect(stats.them.possessionTime == 50)
+        #expect(stats.us.shots == 1)
+    }
+
+    @Test func cornerAfterOffTargetShotOverridesGoalKick() {
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.shot, team: .us, detail: .offTarget, at: 30)
+        log.record(.corner, team: .us, at: 32)
+        log.record(.restart, team: nil, at: 40)
+        log.endPeriod(at: 60)
+        let stats = log.stats()
+        #expect(stats.deadTime == 10)
+        #expect(stats.us.possessionTime == 50)
+        #expect(stats.them.possessionTime == 0)
+    }
+
+    @Test func goalCountsAsShotOnTarget() {
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.goal, team: .us, at: 30)
+        log.endPeriod(at: 60)
+        #expect(log.stats().us.shots == 1)
+        #expect(log.stats().us.shotsOnTarget == 1)
+    }
+
     @Test func timeBeforeFirstTapIsDead() {
         var log = MatchLog()
         log.startPeriod()

@@ -14,14 +14,14 @@ swift test
 |------------|------------------------|---------------------------------------------------|
 | kickOff    | team kicking off       | that team, immediately                            |
 | possession | team that won the ball | that team, immediately                            |
-| shot       | shooting team          | unchanged                                         |
+| shot       | shooting team          | on target / blocked: unchanged; off target: dead, then opponent (goal kick, 20 s) |
 | card       | team booked            | unchanged                                         |
 | throwIn    | team awarded           | dead, then that team (timeout 10 s)               |
 | goalKick   | team awarded           | dead, then that team (timeout 20 s)               |
 | corner     | team awarded           | dead, then that team (timeout 25 s)               |
 | foul       | team that fouled       | dead, then opponent (timeout 20 s)                |
 | offside    | team caught offside    | dead, then opponent (timeout 20 s)                |
-| goal       | scoring team           | dead, then opponent (timeout 45 s)                |
+| goal       | scoring team           | dead, then opponent (timeout 45 s); also counts as a shot on target |
 | restart    | restarting team, or nil = awarded team | ends the dead time now            |
 | deadBall   | –                      | dead until the next possession tap (no timeout)   |
 

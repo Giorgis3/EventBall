@@ -1,0 +1,242 @@
+import SwiftUI
+import UIKit
+import EventBallCore
+
+/// The screen used on the bench during a half.
+struct LiveTaggingView: View {
+    @State private var model = LiveMatchModel()
+    @State private var confirmEndHalf = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            // Only the parts that change with time redraw every half second.
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                VStack(spacing: 12) {
+                    header(now: context.date)
+                    MomentumStrip(segments: model.segmentsForStrip(at: context.date),
+                                  total: model.elapsed(at: context.date))
+                        .frame(height: 14)
+                }
+            }
+            // The team columns take all the remaining height, so the buttons are as big as possible.
+            HStack(alignment: .top, spacing: 10) {
+                teamColumn(.us)
+                teamColumn(.them)
+            }
+            bottomBar
+        }
+        .padding()
+        .background(Color.black.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        // Light tap on every event, a stronger "success" buzz on a goal.
+        .sensoryFeedback(trigger: model.tapCount) { _, _ in
+            model.lastTapWasGoal ? .success : .impact(weight: .light)
+        }
+        .onChange(of: model.isRunning) { _, running in
+            // Keep the screen on while a half is running.
+            UIApplication.shared.isIdleTimerDisabled = running
+        }
+        .confirmationDialog("End \(model.halfLabel)?", isPresented: $confirmEndHalf, titleVisibility: .visible) {
+            Button("End half", role: .destructive) { model.endHalf() }
+        }
+    }
+
+    // MARK: Header
+
+    private func header(now: Date) -> some View {
+        let score = model.score
+        return HStack {
+            Text(model.halfLabel)
+                .font(.headline)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(clockText(model.elapsed(at: now)))
+                .font(.system(size: 36, weight: .bold, design: .monospaced))
+            Spacer()
+            Text("\(score.home) – \(score.away)")
+                .font(.title2.bold())
+                .monospacedDigit()
+        }
+    }
+
+    // MARK: Team column
+
+    private func teamColumn(_ team: Team) -> some View {
+        VStack(spacing: 8) {
+            possessionButton(team)
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                GridRow {
+                    eventButton("Throw-in", .throwIn, team)
+                    eventButton("Foul", .foul, team)
+                }
+                GridRow {
+                    eventButton("Goal kick", .goalKick, team)
+                    eventButton("Corner", .corner, team)
+                }
+                GridRow {
+                    shotMenu(team)
+                    eventButton("Goal", .goal, team)
+                }
+            }
+            moreMenu(team)
+        }
+        .disabled(!model.isRunning)
+        .opacity(model.isRunning ? 1 : 0.4)
+    }
+
+    private func possessionButton(_ team: Team) -> some View {
+        Button {
+            model.tapPossession(team)
+        } label: {
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                possessionLabel(team, now: context.date)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func possessionLabel(_ team: Team, now: Date) -> some View {
+        let style = team.style
+        let state = model.ballState(at: now)
+        let isOwner = state.owner == team
+        var subtitle = " "
+        var isAwaitingRestart = false
+
+        if case let .awaitingRestart(awarded, _, resumeAt) = state, awarded == team {
+            isAwaitingRestart = true
+            let remaining = max(0, Int((resumeAt - model.elapsed(at: now)).rounded(.up)))
+            subtitle = "▶ RESTART \(remaining)s"
+        } else if model.isRunning && !model.hasEventsInCurrentHalf {
+            subtitle = "Kick-off"
+        } else if isOwner {
+            subtitle = "● on ball"
+        }
+
+        let background: Color = isOwner ? style.fill : style.fill.opacity(isAwaitingRestart ? 0.55 : 0.18)
+        let foreground: Color = isOwner || isAwaitingRestart ? style.textOnFill : .white
+
+        return VStack(spacing: 6) {
+            Text(style.name.uppercased())
+                .font(.title2.bold())
+            Text(subtitle)
+                .font(.headline)
+                .monospacedDigit()
+        }
+        .foregroundStyle(foreground)
+        .frame(maxWidth: .infinity, minHeight: 140, maxHeight: 220)
+        .background(background, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(style.fill, lineWidth: isAwaitingRestart ? 4 : 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: Event buttons
+
+    private func eventButton(_ title: String, _ type: EventType, _ team: Team) -> some View {
+        Button {
+            model.tag(type, team: team)
+        } label: {
+            EventLabel(title: title, tint: team.style.fill)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func shotMenu(_ team: Team) -> some View {
+        Menu {
+            Button("On target") { model.tag(.shot, team: team, detail: .onTarget) }
+            Button("Off target") { model.tag(.shot, team: team, detail: .offTarget) }
+            Button("Blocked") { model.tag(.shot, team: team, detail: .blocked) }
+        } label: {
+            EventLabel(title: "Shot", tint: team.style.fill)
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+    }
+
+    private func moreMenu(_ team: Team) -> some View {
+        Menu {
+            Button("Offside") { model.tag(.offside, team: team) }
+            Button("Yellow card") { model.tag(.card, team: team, detail: .yellow) }
+            Button("Red card") { model.tag(.card, team: team, detail: .red) }
+        } label: {
+            EventLabel(title: "•••", tint: team.style.fill)
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Bottom bar
+
+    private var bottomBar: some View {
+        VStack(spacing: 8) {
+            Button {
+                model.undo()
+            } label: {
+                Label(model.lastEvent.map { "Undo: " + model.describe($0) } ?? "Nothing to undo",
+                      systemImage: "arrow.uturn.backward")
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .disabled(model.lastEvent == nil)
+
+            HStack(spacing: 8) {
+                Button {
+                    model.tag(.deadBall, team: nil)
+                } label: {
+                    Label("Dead ball", systemImage: "pause.circle")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!model.isRunning)
+
+                if model.isRunning {
+                    Button(role: .destructive) {
+                        confirmEndHalf = true
+                    } label: {
+                        Label("End half", systemImage: "stop.circle")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                } else if model.canStartHalf {
+                    Button {
+                        model.startHalf()
+                    } label: {
+                        Label(model.nextHalf == 1 ? "Start 1st half" : model.nextHalf == 2 ? "Start 2nd half" : "Start period \(model.nextHalf)",
+                              systemImage: "play.circle.fill")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Label("Full time", systemImage: "flag.checkered")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+/// Shared look for the small event buttons (also used as Menu labels).
+private struct EventLabel: View {
+    let title: String
+    let tint: Color
+
+    var body: some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 50, maxHeight: .infinity)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(tint.opacity(0.7), lineWidth: 1.5))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+#Preview {
+    LiveTaggingView()
+}

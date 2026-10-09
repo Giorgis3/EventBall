@@ -75,7 +75,10 @@ public struct MatchStats: Hashable, Sendable {
                 stats[team].shots += 1
                 if event.detail == .onTarget { stats[team].shotsOnTarget += 1 }
             case .goal:
+                // A goal is also a shot on target.
                 stats[team].goals += 1
+                stats[team].shots += 1
+                stats[team].shotsOnTarget += 1
             case .corner:
                 stats[team].corners += 1
             case .foul:
