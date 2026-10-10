@@ -416,8 +416,23 @@ struct UndoEditTests {
         let undone = log.undo()
         log.endPeriod(at: 60)
         #expect(undone?.type == .possession)
-        #expect(log.events.count == 1)
+        #expect(undone?.undoneAt != nil)
+        // Kept as raw data, but no longer counts.
+        #expect(log.events.count == 2)
+        #expect(log.activeEvents.count == 1)
         #expect(log.stats().us.possessionTime == 60)
+    }
+
+    @Test func undoTwiceSkipsAlreadyUndoneTaps() {
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.possession, team: .them, at: 10)
+        log.record(.possession, team: .us, at: 20)
+        log.undo()
+        let second = log.undo()
+        #expect(second?.time == 10)
+        #expect(log.activeEvents.count == 1)
     }
 
     @Test func undoOnEmptyLogReturnsNil() {
@@ -440,6 +455,24 @@ struct UndoEditTests {
         #expect(log.stats().them.possessionTime == 40)
     }
 
+    @Test func editKeepsTheOriginalValuesOfTheFirstTap() {
+        var log = MatchLog()
+        log.startPeriod()
+        guard var event = log.record(.foul, team: .us, at: 50) else {
+            Issue.record("record returned nil"); return
+        }
+        event.time = 46
+        log.update(event)
+        event.team = .them
+        log.update(event)
+        let stored = log.events[0]
+        #expect(stored.time == 46)
+        #expect(stored.team == .them)
+        #expect(stored.original?.time == 50)
+        #expect(stored.original?.team == .us)
+        #expect(stored.editedAt != nil)
+    }
+
     @Test func removeById() {
         var log = MatchLog()
         log.startPeriod()
@@ -450,7 +483,9 @@ struct UndoEditTests {
         log.record(.shot, team: .us, at: 20)
         log.remove(id: wrong.id)
         log.endPeriod(at: 30)
-        #expect(log.events.count == 2)
+        #expect(log.events.count == 3)          // kept as raw data
+        #expect(log.activeEvents.count == 2)
+        #expect(log.events[1].deletedAt != nil)
         #expect(log.stats().us.possessionTime == 30)
     }
 }
@@ -517,10 +552,38 @@ struct PeriodTests {
     }
 }
 
+@Suite("Raw data")
+struct RawDataTests {
+    @Test func everyEventAndPeriodCarriesTheMatchId() {
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.shot, team: .us, detail: .blocked, at: 5)
+        #expect(log.events.allSatisfy { $0.matchId == log.id })
+        #expect(log.periods.allSatisfy { $0.matchId == log.id })
+    }
+
+    @Test func realTimesAreStored() {
+        let kickOff = Date(timeIntervalSince1970: 1_000_000)
+        var log = MatchLog()
+        log.startPeriod(startedAt: kickOff)
+        log.record(.kickOff, team: .us, at: 0, recordedAt: kickOff)
+        log.endPeriod(at: 2700, endedAt: kickOff.addingTimeInterval(2700))
+        #expect(log.periods[0].startedAt == kickOff)
+        #expect(log.periods[0].endedAt == kickOff.addingTimeInterval(2700))
+        #expect(log.events[0].recordedAt == kickOff)
+    }
+
+    @Test func schemaVersionIsStored() {
+        #expect(MatchLog().schemaVersion == MatchLog.currentSchemaVersion)
+    }
+}
+
 @Suite("Codable")
 struct CodableTests {
     @Test func logRoundTripsThroughJSON() throws {
-        let log = scriptedHalf()
+        var log = scriptedHalf()
+        log.undo()   // include an undone tap
         let data = try JSONEncoder().encode(log)
         let decoded = try JSONDecoder().decode(MatchLog.self, from: data)
         #expect(decoded == log)

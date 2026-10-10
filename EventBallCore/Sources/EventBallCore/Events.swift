@@ -45,8 +45,12 @@ public enum EventDetail: String, Codable, Hashable, Sendable {
 }
 
 /// One tap, stored as it happened. Everything else is derived from a list of these.
+/// Nothing is ever thrown away: undone and deleted taps stay in the list (marked), and
+/// corrected taps keep their original values.
 public struct MatchEvent: Identifiable, Codable, Hashable, Sendable {
     public var id: UUID
+    /// The match this event belongs to (so events from many matches can be combined).
+    public var matchId: UUID
     /// Period number: 1 = first half, 2 = second half.
     public var period: Int
     /// Seconds since the start of the period.
@@ -54,22 +58,47 @@ public struct MatchEvent: Identifiable, Codable, Hashable, Sendable {
     public var type: EventType
     public var team: Team?
     public var detail: EventDetail?
+    /// Real clock time of the tap (for syncing with video later).
+    public var recordedAt: Date?
+    /// When the tap was undone. Kept as raw data; ignored by all calculations.
+    public var undoneAt: Date?
+    /// When the event was deleted while editing. Kept as raw data; ignored by all calculations.
+    public var deletedAt: Date?
+    /// When the event was last corrected.
+    public var editedAt: Date?
+    /// The values as first tapped, if the event was corrected later.
+    public var original: OriginalValues?
+
+    /// `false` for undone or deleted taps.
+    public var isActive: Bool { undoneAt == nil && deletedAt == nil }
 
     public init(
         id: UUID = UUID(),
+        matchId: UUID,
         period: Int,
         time: TimeInterval,
         type: EventType,
         team: Team?,
-        detail: EventDetail? = nil
+        detail: EventDetail? = nil,
+        recordedAt: Date? = nil
     ) {
         self.id = id
+        self.matchId = matchId
         self.period = period
         self.time = time
         self.type = type
         self.team = team
         self.detail = detail
+        self.recordedAt = recordedAt
     }
+}
+
+/// The values of an event as originally tapped, kept when it is corrected.
+public struct OriginalValues: Codable, Hashable, Sendable {
+    public var time: TimeInterval
+    public var type: EventType
+    public var team: Team?
+    public var detail: EventDetail?
 }
 
 /// How an event changes who has the ball.
