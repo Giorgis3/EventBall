@@ -1,11 +1,16 @@
 import SwiftUI
+import SwiftData
 import UIKit
 import EventBallCore
 
 /// The screen used on the bench during a half.
 struct LiveTaggingView: View {
-    @State private var model = LiveMatchModel()
+    @State private var model: LiveMatchModel
     @State private var confirmEndHalf = false
+
+    init(match: Match) {
+        _model = State(initialValue: LiveMatchModel(match: match))
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -32,10 +37,16 @@ struct LiveTaggingView: View {
         .sensoryFeedback(trigger: model.tapCount) { _, _ in
             model.lastTapWasGoal ? .success : .impact(weight: .light)
         }
+        // Keep the screen on while a half is running.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = model.isRunning }
         .onChange(of: model.isRunning) { _, running in
-            // Keep the screen on while a half is running.
             UIApplication.shared.isIdleTimerDisabled = running
         }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        // No way back to the list while a half is running (avoids leaving by accident).
+        .navigationBarBackButtonHidden(model.isRunning)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("End \(model.halfLabel)?", isPresented: $confirmEndHalf, titleVisibility: .visible) {
             Button("End half", role: .destructive) { model.endHalf() }
         }
@@ -50,7 +61,7 @@ struct LiveTaggingView: View {
                 .font(.headline)
                 .foregroundStyle(.secondary)
             Spacer()
-            Text(clockText(model.elapsed(at: now)))
+            Text(model.clockLabel(at: now))
                 .font(.system(size: 36, weight: .bold, design: .monospaced))
             Spacer()
             Text("\(score.home) – \(score.away)")
@@ -126,7 +137,8 @@ struct LiveTaggingView: View {
         let showPassHint = model.countPasses && isOwner
 
         return VStack(spacing: 6) {
-            Text(style.name.uppercased())
+            Text(model.name(of: team).uppercased())
+                .multilineTextAlignment(.center)
                 .font(.title2.bold())
             Text(subtitle)
                 .font(.headline)
@@ -186,11 +198,6 @@ struct LiveTaggingView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
-            // Only before the match starts; moves to New Game in M3.
-            if model.log.periods.isEmpty {
-                Toggle("Count passes", isOn: $model.countPasses)
-                    .padding(.horizontal, 4)
-            }
 
             Button {
                 model.undo()
@@ -259,5 +266,9 @@ private struct EventLabel: View {
 }
 
 #Preview {
-    LiveTaggingView()
+    NavigationStack {
+        LiveTaggingView(match: Match(homeName: "A.O. Kalamakiou", awayName: "Xaravgiakos",
+                                     myTeamIsHome: true, halfLengthMinutes: 45, passesTracked: true))
+    }
+    .modelContainer(for: Match.self, inMemory: true)
 }
