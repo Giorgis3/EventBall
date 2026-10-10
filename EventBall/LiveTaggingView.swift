@@ -21,6 +21,7 @@ struct LiveTaggingView: View {
                     MomentumStrip(segments: model.segmentsForStrip(at: context.date),
                                   total: model.elapsed(at: context.date))
                         .frame(height: 14)
+                    deadBallBanner(visible: model.isDeadBall(at: context.date))
                 }
             }
             // The team columns take all the remaining height, so the buttons are as big as possible.
@@ -68,6 +69,17 @@ struct LiveTaggingView: View {
                 .font(.title2.bold())
                 .monospacedDigit()
         }
+    }
+
+    /// Shown while the ball is dead after a Dead ball tap. Space is always reserved so the layout doesn't jump.
+    private func deadBallBanner(visible: Bool) -> some View {
+        Text("DEAD BALL · tap the team that restarts")
+            .font(.subheadline.bold())
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
+            .opacity(visible ? 1 : 0)
+            .accessibilityHidden(!visible)
     }
 
     // MARK: Team column

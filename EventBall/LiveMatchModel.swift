@@ -141,6 +141,11 @@ final class LiveMatchModel {
 
     var lastEvent: MatchEvent? { log.activeEvents.last }
 
+    /// Ball out of play with no restart pending (after Dead ball), once the half is under way.
+    func isDeadBall(at date: Date) -> Bool {
+        isRunning && hasEventsInCurrentHalf && ballState(at: date) == .dead
+    }
+
     func ballState(at date: Date) -> BallState {
         log.ballState(at: elapsed(at: date))
     }

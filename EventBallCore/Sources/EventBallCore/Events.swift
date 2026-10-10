@@ -151,12 +151,13 @@ extension MatchEvent {
 
 /// How long the ball stays dead after each restart event if nobody taps Restart.
 public struct RestartTimeouts: Codable, Hashable, Sendable {
-    public var throwIn: TimeInterval = 10
-    public var goalKick: TimeInterval = 20
-    public var corner: TimeInterval = 25
-    public var foul: TimeInterval = 20
-    public var offside: TimeInterval = 20
-    public var goal: TimeInterval = 45
+    // Defaults tuned after the first real match (Oct 2026).
+    public var throwIn: TimeInterval = 20
+    public var goalKick: TimeInterval = 30
+    public var corner: TimeInterval = 35
+    public var foul: TimeInterval = 30
+    public var offside: TimeInterval = 30
+    public var goal: TimeInterval = 60
 
     public init() {}
 
