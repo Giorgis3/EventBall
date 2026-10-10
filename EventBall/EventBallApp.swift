@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import SwiftData
 
 @main
 struct EventBallApp: App {
@@ -13,5 +14,7 @@ struct EventBallApp: App {
         WindowGroup {
             ContentView()
         }
+        // Saved matches live on the phone (SwiftData).
+        .modelContainer(for: Match.self)
     }
 }

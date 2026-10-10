@@ -12,6 +12,7 @@ public enum Team: String, Codable, Hashable, Sendable, CaseIterable {
 ///
 /// What `MatchEvent.team` means depends on the type:
 /// - `kickOff`, `possession`, `corner`, `throwIn`, `goalKick`: the team that gets the ball.
+/// - `pass`: the team that passed (detail: completed / failed).
 /// - `shot`, `goal`: the team that shot or scored.
 /// - `foul`, `offside`, `card`: the team that committed it / was booked.
 /// - `restart`: the team restarting play, or `nil` = the team that was awarded the restart.
@@ -19,6 +20,7 @@ public enum Team: String, Codable, Hashable, Sendable, CaseIterable {
 public enum EventType: String, Codable, Hashable, Sendable, CaseIterable {
     case kickOff
     case possession
+    case pass
     case shot
     case goal
     case corner
@@ -31,8 +33,10 @@ public enum EventType: String, Codable, Hashable, Sendable, CaseIterable {
     case deadBall
 }
 
-/// Extra information for some event types: shot outcome or card color.
+/// Extra information for some event types: shot outcome, card color or pass outcome.
 public enum EventDetail: String, Codable, Hashable, Sendable {
+    case completed
+    case failed
     case onTarget
     case offTarget
     case blocked
@@ -41,8 +45,12 @@ public enum EventDetail: String, Codable, Hashable, Sendable {
 }
 
 /// One tap, stored as it happened. Everything else is derived from a list of these.
+/// Nothing is ever thrown away: undone and deleted taps stay in the list (marked), and
+/// corrected taps keep their original values.
 public struct MatchEvent: Identifiable, Codable, Hashable, Sendable {
     public var id: UUID
+    /// The match this event belongs to (so events from many matches can be combined).
+    public var matchId: UUID
     /// Period number: 1 = first half, 2 = second half.
     public var period: Int
     /// Seconds since the start of the period.
@@ -50,22 +58,47 @@ public struct MatchEvent: Identifiable, Codable, Hashable, Sendable {
     public var type: EventType
     public var team: Team?
     public var detail: EventDetail?
+    /// Real clock time of the tap (for syncing with video later).
+    public var recordedAt: Date?
+    /// When the tap was undone. Kept as raw data; ignored by all calculations.
+    public var undoneAt: Date?
+    /// When the event was deleted while editing. Kept as raw data; ignored by all calculations.
+    public var deletedAt: Date?
+    /// When the event was last corrected.
+    public var editedAt: Date?
+    /// The values as first tapped, if the event was corrected later.
+    public var original: OriginalValues?
+
+    /// `false` for undone or deleted taps.
+    public var isActive: Bool { undoneAt == nil && deletedAt == nil }
 
     public init(
         id: UUID = UUID(),
+        matchId: UUID,
         period: Int,
         time: TimeInterval,
         type: EventType,
         team: Team?,
-        detail: EventDetail? = nil
+        detail: EventDetail? = nil,
+        recordedAt: Date? = nil
     ) {
         self.id = id
+        self.matchId = matchId
         self.period = period
         self.time = time
         self.type = type
         self.team = team
         self.detail = detail
+        self.recordedAt = recordedAt
     }
+}
+
+/// The values of an event as originally tapped, kept when it is corrected.
+public struct OriginalValues: Codable, Hashable, Sendable {
+    public var time: TimeInterval
+    public var type: EventType
+    public var team: Team?
+    public var detail: EventDetail?
 }
 
 /// How an event changes who has the ball.
@@ -99,6 +132,10 @@ extension MatchEvent {
         case .kickOff, .possession:
             guard let team else { return .unchanged }
             return .give(team)
+        case .pass:
+            // Completed: the passing team has (or keeps) the ball. Failed: the other team has it now.
+            guard let team else { return .unchanged }
+            return .give(detail == .failed ? team.opponent : team)
         case .corner, .throwIn, .goalKick:
             guard let team else { return .unchanged }
             return .awaitRestart(team)
@@ -114,12 +151,13 @@ extension MatchEvent {
 
 /// How long the ball stays dead after each restart event if nobody taps Restart.
 public struct RestartTimeouts: Codable, Hashable, Sendable {
-    public var throwIn: TimeInterval = 10
-    public var goalKick: TimeInterval = 20
-    public var corner: TimeInterval = 25
-    public var foul: TimeInterval = 20
-    public var offside: TimeInterval = 20
-    public var goal: TimeInterval = 45
+    // Defaults tuned after the first real match (Oct 2026).
+    public var throwIn: TimeInterval = 20
+    public var goalKick: TimeInterval = 30
+    public var corner: TimeInterval = 35
+    public var foul: TimeInterval = 30
+    public var offside: TimeInterval = 30
+    public var goal: TimeInterval = 60
 
     public init() {}
 

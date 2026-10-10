@@ -6,13 +6,15 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct ContentView: View {
     var body: some View {
-        LiveTaggingView()
+        MatchesListView()
     }
 }
 
 #Preview {
     ContentView()
+        .modelContainer(for: Match.self, inMemory: true)
 }

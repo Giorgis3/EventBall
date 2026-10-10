@@ -1,10 +1,9 @@
 import SwiftUI
 import EventBallCore
 
-/// How a team looks on screen. For now: home (left, "us") is blue, away (right, "them") is white.
-/// Names and colors will come from New Game setup in M3.
+/// Colours for each side. Home (left, engine `.us`) is blue, away (right, `.them`) is white.
+/// Team names come from the match (see `Match.name(of:)`).
 struct TeamStyle {
-    let name: String
     let fill: Color
     let textOnFill: Color
 }
@@ -13,9 +12,9 @@ extension Team {
     var style: TeamStyle {
         switch self {
         case .us:
-            return TeamStyle(name: "A.O. Kalamakiou", fill: Color(red: 0.10, green: 0.42, blue: 0.95), textOnFill: .white)
+            return TeamStyle(fill: Color(red: 0.10, green: 0.42, blue: 0.95), textOnFill: .white)
         case .them:
-            return TeamStyle(name: "Xaravgiakos", fill: .white, textOnFill: .black)
+            return TeamStyle(fill: .white, textOnFill: .black)
         }
     }
 }
@@ -25,6 +24,7 @@ extension EventType {
         switch self {
         case .kickOff: return "Kick-off"
         case .possession: return "Possession"
+        case .pass: return "Pass"
         case .shot: return "Shot"
         case .goal: return "Goal"
         case .corner: return "Corner"
@@ -47,6 +47,8 @@ extension EventDetail {
         case .blocked: return "blocked"
         case .yellow: return "yellow"
         case .red: return "red"
+        case .completed: return "completed"
+        case .failed: return "failed"
         }
     }
 }

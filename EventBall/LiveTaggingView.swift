@@ -1,11 +1,16 @@
 import SwiftUI
+import SwiftData
 import UIKit
 import EventBallCore
 
 /// The screen used on the bench during a half.
 struct LiveTaggingView: View {
-    @State private var model = LiveMatchModel()
+    @State private var model: LiveMatchModel
     @State private var confirmEndHalf = false
+
+    init(match: Match) {
+        _model = State(initialValue: LiveMatchModel(match: match))
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -16,6 +21,7 @@ struct LiveTaggingView: View {
                     MomentumStrip(segments: model.segmentsForStrip(at: context.date),
                                   total: model.elapsed(at: context.date))
                         .frame(height: 14)
+                    deadBallBanner(visible: model.isDeadBall(at: context.date))
                 }
             }
             // The team columns take all the remaining height, so the buttons are as big as possible.
@@ -32,10 +38,16 @@ struct LiveTaggingView: View {
         .sensoryFeedback(trigger: model.tapCount) { _, _ in
             model.lastTapWasGoal ? .success : .impact(weight: .light)
         }
+        // Keep the screen on while a half is running.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = model.isRunning }
         .onChange(of: model.isRunning) { _, running in
-            // Keep the screen on while a half is running.
             UIApplication.shared.isIdleTimerDisabled = running
         }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        // No way back to the list while a half is running (avoids leaving by accident).
+        .navigationBarBackButtonHidden(model.isRunning)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("End \(model.halfLabel)?", isPresented: $confirmEndHalf, titleVisibility: .visible) {
             Button("End half", role: .destructive) { model.endHalf() }
         }
@@ -50,13 +62,24 @@ struct LiveTaggingView: View {
                 .font(.headline)
                 .foregroundStyle(.secondary)
             Spacer()
-            Text(clockText(model.elapsed(at: now)))
+            Text(model.clockLabel(at: now))
                 .font(.system(size: 36, weight: .bold, design: .monospaced))
             Spacer()
             Text("\(score.home) – \(score.away)")
                 .font(.title2.bold())
                 .monospacedDigit()
         }
+    }
+
+    /// Shown while the ball is dead after a Dead ball tap. Space is always reserved so the layout doesn't jump.
+    private func deadBallBanner(visible: Bool) -> some View {
+        Text("DEAD BALL · tap the team that restarts")
+            .font(.subheadline.bold())
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
+            .opacity(visible ? 1 : 0)
+            .accessibilityHidden(!visible)
     }
 
     // MARK: Team column
@@ -84,15 +107,23 @@ struct LiveTaggingView: View {
         .opacity(model.isRunning ? 1 : 0.4)
     }
 
+    /// Tap: kick-off / restart / won the ball / completed pass (see LiveMatchModel.tapPossession).
+    /// Swipe up (passes on): failed pass.
     private func possessionButton(_ team: Team) -> some View {
-        Button {
-            model.tapPossession(team)
-        } label: {
-            TimelineView(.periodic(from: .now, by: 0.5)) { context in
-                possessionLabel(team, now: context.date)
-            }
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            possessionLabel(team, now: context.date)
         }
-        .buttonStyle(.plain)
+        .onTapGesture { model.tapPossession(team) }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20).onEnded { value in
+                let up = -value.translation.height
+                if up > 40 && up > abs(value.translation.width) {
+                    model.failedPass(team)
+                }
+            }
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 
     private func possessionLabel(_ team: Team, now: Date) -> some View {
@@ -115,12 +146,20 @@ struct LiveTaggingView: View {
         let background: Color = isOwner ? style.fill : style.fill.opacity(isAwaitingRestart ? 0.55 : 0.18)
         let foreground: Color = isOwner || isAwaitingRestart ? style.textOnFill : .white
 
+        let showPassHint = model.countPasses && isOwner
+
         return VStack(spacing: 6) {
-            Text(style.name.uppercased())
+            Text(model.name(of: team).uppercased())
+                .multilineTextAlignment(.center)
                 .font(.title2.bold())
             Text(subtitle)
                 .font(.headline)
                 .monospacedDigit()
+            if showPassHint {
+                Text("tap = pass · ↑ = lost")
+                    .font(.caption)
+                    .opacity(0.8)
+            }
         }
         .foregroundStyle(foreground)
         .frame(maxWidth: .infinity, minHeight: 140, maxHeight: 220)
@@ -171,6 +210,7 @@ struct LiveTaggingView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
+
             Button {
                 model.undo()
             } label: {
@@ -238,5 +278,9 @@ private struct EventLabel: View {
 }
 
 #Preview {
-    LiveTaggingView()
+    NavigationStack {
+        LiveTaggingView(match: Match(homeName: "A.O. Kalamakiou", awayName: "Xaravgiakos",
+                                     myTeamIsHome: true, halfLengthMinutes: 45, passesTracked: true))
+    }
+    .modelContainer(for: Match.self, inMemory: true)
 }

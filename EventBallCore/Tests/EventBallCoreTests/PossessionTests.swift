@@ -2,6 +2,15 @@ import Foundation
 import Testing
 @testable import EventBallCore
 
+extension RestartTimeouts {
+    /// The original timeouts the rule tests were written with (throw-in 10 s, goal 45 s, …).
+    static var v1: RestartTimeouts {
+        var t = RestartTimeouts()
+        t.throwIn = 10; t.goalKick = 20; t.corner = 25; t.foul = 20; t.offside = 20; t.goal = 45
+        return t
+    }
+}
+
 private func approx(_ a: Double?, _ b: Double, tolerance: Double = 0.0001) -> Bool {
     guard let a else { return false }
     return abs(a - b) < tolerance
@@ -26,7 +35,7 @@ private func approx(_ a: Double?, _ b: Double, tolerance: Double = 0.0001) -> Bo
 /// 175  dead ball (injury)          → dead, no timeout
 /// 180  end of half
 private func scriptedHalf() -> MatchLog {
-    var log = MatchLog()
+    var log = MatchLog(restartTimeouts: .v1)
     log.startPeriod()
     log.record(.kickOff, team: .us, at: 0)
     log.record(.possession, team: .them, at: 45)
@@ -103,7 +112,7 @@ struct ScriptedHalfTests {
 @Suite("Possession rules")
 struct PossessionRuleTests {
     @Test func simpleSplitGivesTwoThirds() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.possession, team: .them, at: 60)
@@ -112,7 +121,7 @@ struct PossessionRuleTests {
     }
 
     @Test func foulRightAfterCornerAtSameSecond() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .them, at: 0)
         log.record(.corner, team: .us, at: 10)
@@ -127,7 +136,7 @@ struct PossessionRuleTests {
     }
 
     @Test func twoTapsForSameTeamMakeOneSegment() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.possession, team: .us, at: 0)
         log.record(.possession, team: .us, at: 5)
@@ -137,7 +146,7 @@ struct PossessionRuleTests {
     }
 
     @Test func manualDeadBallAtEndOfHalf() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.deadBall, team: nil, at: 80)
@@ -149,7 +158,7 @@ struct PossessionRuleTests {
     }
 
     @Test func goalThenKickOffTap() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.goal, team: .us, at: 30)
@@ -160,7 +169,7 @@ struct PossessionRuleTests {
     }
 
     @Test func goalWithoutKickOffTapResumesAfterTimeout() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.goal, team: .us, at: 30)
@@ -171,7 +180,7 @@ struct PossessionRuleTests {
     }
 
     @Test func shotsAndCardsDoNotChangePossession() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.shot, team: .us, detail: .blocked, at: 10)
@@ -183,7 +192,7 @@ struct PossessionRuleTests {
     }
 
     @Test func offTargetShotMeansGoalKickForOpponent() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.shot, team: .us, detail: .offTarget, at: 30)
@@ -196,7 +205,7 @@ struct PossessionRuleTests {
     }
 
     @Test func cornerAfterOffTargetShotOverridesGoalKick() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.shot, team: .us, detail: .offTarget, at: 30)
@@ -210,7 +219,7 @@ struct PossessionRuleTests {
     }
 
     @Test func goalCountsAsShotOnTarget() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.goal, team: .us, at: 30)
@@ -220,7 +229,7 @@ struct PossessionRuleTests {
     }
 
     @Test func timeBeforeFirstTapIsDead() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.possession, team: .them, at: 5)
         log.endPeriod(at: 15)
@@ -230,7 +239,7 @@ struct PossessionRuleTests {
     }
 
     @Test func noEventsMeansNoShare() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.endPeriod(at: 60)
         #expect(log.stats().possessionShare(.us) == nil)
@@ -241,7 +250,7 @@ struct PossessionRuleTests {
 @Suite("Restarts")
 struct RestartTests {
     private func throwInLog(_ build: (inout MatchLog) -> Void) -> MatchLog {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.throwIn, team: .them, at: 20)
@@ -287,12 +296,23 @@ struct RestartTests {
     }
 
     @Test func restartTapWithNothingPendingDoesNothing() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.restart, team: nil, at: 10)
         log.endPeriod(at: 20)
         #expect(log.segments().count == 1)
+    }
+
+    @Test func defaultTimeouts() {
+        let t = RestartTimeouts.standard
+        #expect(t.throwIn == 20)
+        #expect(t.goalKick == 30)
+        #expect(t.corner == 35)
+        #expect(t.foul == 30)
+        #expect(t.offside == 30)
+        #expect(t.goal == 60)
+        #expect(t.timeout(for: .shot) == 30)   // off-target shot = goal kick
     }
 
     @Test func customTimeoutIsUsed() {
@@ -307,7 +327,7 @@ struct RestartTests {
     }
 
     @Test func timeoutAfterPeriodEndStaysDead() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.throwIn, team: .them, at: 55)
@@ -317,7 +337,7 @@ struct RestartTests {
     }
 
     @Test func ballStateShowsPendingRestartThenResumes() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.foul, team: .us, at: 30)
@@ -330,28 +350,119 @@ struct RestartTests {
     }
 }
 
+@Suite("Passes")
+struct PassTests {
+    @Test func completedPassesKeepPossession() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .completed, at: 5)
+        log.record(.pass, team: .us, detail: .completed, at: 10)
+        log.endPeriod(at: 30)
+        #expect(log.segments().count == 1)
+        #expect(log.stats().us.passes == 2)
+        #expect(log.stats().us.passesCompleted == 2)
+    }
+
+    @Test func failedPassGivesBallToOpponent() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .failed, at: 10)
+        log.endPeriod(at: 30)
+        let stats = log.stats()
+        #expect(stats.us.possessionTime == 10)
+        #expect(stats.them.possessionTime == 20)
+        #expect(stats.us.passesFailed == 1)
+        #expect(stats.us.passAccuracy == 0)
+    }
+
+    @Test func failedPassOutOfBoundsThenThrowIn() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .failed, at: 10)
+        log.record(.throwIn, team: .them, at: 11)     // throw-in timeout 10 s, resumes at 21
+        log.endPeriod(at: 30)
+        let stats = log.stats()
+        #expect(stats.us.possessionTime == 10)
+        #expect(stats.them.possessionTime == 10)  // 1 s before the throw-in + 9 s after it
+        #expect(stats.deadTime == 10)
+    }
+
+    @Test func accuracyAndPassesPerPossession() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .completed, at: 2)
+        log.record(.pass, team: .us, detail: .completed, at: 4)
+        log.record(.pass, team: .us, detail: .failed, at: 6)
+        log.record(.possession, team: .us, at: 20)
+        log.record(.pass, team: .us, detail: .completed, at: 22)
+        log.endPeriod(at: 40)
+        let us = log.stats().us
+        #expect(us.passes == 4)
+        #expect(us.passesCompleted == 3)
+        #expect(us.passAccuracy == 0.75)
+        #expect(us.possessions == 2)
+        #expect(us.passesPerPossession == 2)
+    }
+
+    @Test func completedPassByTeamWithoutBallGivesThemPossession() {
+        // The coach missed the interception tap but tagged the next pass.
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .them, detail: .completed, at: 10)
+        log.endPeriod(at: 30)
+        #expect(log.stats().them.possessionTime == 20)
+    }
+
+    @Test func passesTrackedIsStoredWithTheMatch() throws {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.passesTracked = true
+        let decoded = try JSONDecoder().decode(MatchLog.self, from: JSONEncoder().encode(log))
+        #expect(decoded.passesTracked)
+    }
+}
+
 @Suite("Undo and edit")
 struct UndoEditTests {
     @Test func undoRemovesLastEventAndRestoresStats() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.possession, team: .them, at: 30)
         let undone = log.undo()
         log.endPeriod(at: 60)
         #expect(undone?.type == .possession)
-        #expect(log.events.count == 1)
+        #expect(undone?.undoneAt != nil)
+        // Kept as raw data, but no longer counts.
+        #expect(log.events.count == 2)
+        #expect(log.activeEvents.count == 1)
         #expect(log.stats().us.possessionTime == 60)
     }
 
+    @Test func undoTwiceSkipsAlreadyUndoneTaps() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.possession, team: .them, at: 10)
+        log.record(.possession, team: .us, at: 20)
+        log.undo()
+        let second = log.undo()
+        #expect(second?.time == 10)
+        #expect(log.activeEvents.count == 1)
+    }
+
     @Test func undoOnEmptyLogReturnsNil() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         let undone = log.undo()
         #expect(undone == nil)
     }
 
     @Test func editingTimeReordersEvents() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         guard var late = log.record(.possession, team: .them, at: 50) else {
@@ -364,8 +475,26 @@ struct UndoEditTests {
         #expect(log.stats().them.possessionTime == 40)
     }
 
+    @Test func editKeepsTheOriginalValuesOfTheFirstTap() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        guard var event = log.record(.foul, team: .us, at: 50) else {
+            Issue.record("record returned nil"); return
+        }
+        event.time = 46
+        log.update(event)
+        event.team = .them
+        log.update(event)
+        let stored = log.events[0]
+        #expect(stored.time == 46)
+        #expect(stored.team == .them)
+        #expect(stored.original?.time == 50)
+        #expect(stored.original?.team == .us)
+        #expect(stored.editedAt != nil)
+    }
+
     @Test func removeById() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         guard let wrong = log.record(.possession, team: .them, at: 10) else {
@@ -374,7 +503,9 @@ struct UndoEditTests {
         log.record(.shot, team: .us, at: 20)
         log.remove(id: wrong.id)
         log.endPeriod(at: 30)
-        #expect(log.events.count == 2)
+        #expect(log.events.count == 3)          // kept as raw data
+        #expect(log.activeEvents.count == 2)
+        #expect(log.events[1].deletedAt != nil)
         #expect(log.stats().us.possessionTime == 30)
     }
 }
@@ -382,13 +513,13 @@ struct UndoEditTests {
 @Suite("Periods")
 struct PeriodTests {
     @Test func cannotRecordWithoutRunningPeriod() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         let event = log.record(.kickOff, team: .us, at: 0)
         #expect(event == nil)
     }
 
     @Test func cannotStartPeriodWhileOneIsRunning() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         let first = log.startPeriod()
         let whileRunning = log.startPeriod()
         log.endPeriod(at: 10)
@@ -399,7 +530,7 @@ struct PeriodTests {
     }
 
     @Test func runningPeriodUsesCurrentTime() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         let state = log.ballState(at: 5)
@@ -408,7 +539,7 @@ struct PeriodTests {
     }
 
     @Test func statsPerPeriodAndCombined() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.endPeriod(at: 100)
@@ -426,7 +557,7 @@ struct PeriodTests {
     }
 
     @Test func ballStateIsDeadAfterDeadBall() {
-        var log = MatchLog()
+        var log = MatchLog(restartTimeouts: .v1)
         log.startPeriod()
         log.record(.kickOff, team: .us, at: 0)
         log.record(.deadBall, team: nil, at: 5)
@@ -435,16 +566,44 @@ struct PeriodTests {
     }
 
     @Test func ballStateIsDeadWithNoRunningPeriod() {
-        let log = MatchLog()
+        let log = MatchLog(restartTimeouts: .v1)
         let state = log.ballState(at: 0)
         #expect(state == BallState.dead)
+    }
+}
+
+@Suite("Raw data")
+struct RawDataTests {
+    @Test func everyEventAndPeriodCarriesTheMatchId() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.shot, team: .us, detail: .blocked, at: 5)
+        #expect(log.events.allSatisfy { $0.matchId == log.id })
+        #expect(log.periods.allSatisfy { $0.matchId == log.id })
+    }
+
+    @Test func realTimesAreStored() {
+        let kickOff = Date(timeIntervalSince1970: 1_000_000)
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod(startedAt: kickOff)
+        log.record(.kickOff, team: .us, at: 0, recordedAt: kickOff)
+        log.endPeriod(at: 2700, endedAt: kickOff.addingTimeInterval(2700))
+        #expect(log.periods[0].startedAt == kickOff)
+        #expect(log.periods[0].endedAt == kickOff.addingTimeInterval(2700))
+        #expect(log.events[0].recordedAt == kickOff)
+    }
+
+    @Test func schemaVersionIsStored() {
+        #expect(MatchLog(restartTimeouts: .v1).schemaVersion == MatchLog.currentSchemaVersion)
     }
 }
 
 @Suite("Codable")
 struct CodableTests {
     @Test func logRoundTripsThroughJSON() throws {
-        let log = scriptedHalf()
+        var log = scriptedHalf()
+        log.undo()   // include an undone tap
         let data = try JSONEncoder().encode(log)
         let decoded = try JSONDecoder().decode(MatchLog.self, from: data)
         #expect(decoded == log)
