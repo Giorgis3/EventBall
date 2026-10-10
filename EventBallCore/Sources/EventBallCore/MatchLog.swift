@@ -19,6 +19,8 @@ public struct MatchLog: Codable, Hashable, Sendable {
     public private(set) var periods: [PeriodRecord] = []
     /// Restart timeouts used for this match (stored with it, so old matches keep their numbers).
     public var restartTimeouts: RestartTimeouts = .standard
+    /// Whether passes were tagged in this match. When `false`, pass stats mean nothing and should be hidden.
+    public var passesTracked = false
 
     public init(restartTimeouts: RestartTimeouts = .standard) {
         self.restartTimeouts = restartTimeouts

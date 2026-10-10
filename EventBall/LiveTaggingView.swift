@@ -84,15 +84,23 @@ struct LiveTaggingView: View {
         .opacity(model.isRunning ? 1 : 0.4)
     }
 
+    /// Tap: kick-off / restart / won the ball / completed pass (see LiveMatchModel.tapPossession).
+    /// Swipe up (passes on): failed pass.
     private func possessionButton(_ team: Team) -> some View {
-        Button {
-            model.tapPossession(team)
-        } label: {
-            TimelineView(.periodic(from: .now, by: 0.5)) { context in
-                possessionLabel(team, now: context.date)
-            }
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            possessionLabel(team, now: context.date)
         }
-        .buttonStyle(.plain)
+        .onTapGesture { model.tapPossession(team) }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20).onEnded { value in
+                let up = -value.translation.height
+                if up > 40 && up > abs(value.translation.width) {
+                    model.failedPass(team)
+                }
+            }
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 
     private func possessionLabel(_ team: Team, now: Date) -> some View {
@@ -115,12 +123,19 @@ struct LiveTaggingView: View {
         let background: Color = isOwner ? style.fill : style.fill.opacity(isAwaitingRestart ? 0.55 : 0.18)
         let foreground: Color = isOwner || isAwaitingRestart ? style.textOnFill : .white
 
+        let showPassHint = model.countPasses && isOwner
+
         return VStack(spacing: 6) {
             Text(style.name.uppercased())
                 .font(.title2.bold())
             Text(subtitle)
                 .font(.headline)
                 .monospacedDigit()
+            if showPassHint {
+                Text("tap = pass · ↑ = lost")
+                    .font(.caption)
+                    .opacity(0.8)
+            }
         }
         .foregroundStyle(foreground)
         .frame(maxWidth: .infinity, minHeight: 140, maxHeight: 220)
@@ -171,6 +186,12 @@ struct LiveTaggingView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 8) {
+            // Only before the match starts; moves to New Game in M3.
+            if model.log.periods.isEmpty {
+                Toggle("Count passes", isOn: $model.countPasses)
+                    .padding(.horizontal, 4)
+            }
+
             Button {
                 model.undo()
             } label: {

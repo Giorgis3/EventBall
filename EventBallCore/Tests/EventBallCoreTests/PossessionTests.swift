@@ -330,6 +330,82 @@ struct RestartTests {
     }
 }
 
+@Suite("Passes")
+struct PassTests {
+    @Test func completedPassesKeepPossession() {
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .completed, at: 5)
+        log.record(.pass, team: .us, detail: .completed, at: 10)
+        log.endPeriod(at: 30)
+        #expect(log.segments().count == 1)
+        #expect(log.stats().us.passes == 2)
+        #expect(log.stats().us.passesCompleted == 2)
+    }
+
+    @Test func failedPassGivesBallToOpponent() {
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .failed, at: 10)
+        log.endPeriod(at: 30)
+        let stats = log.stats()
+        #expect(stats.us.possessionTime == 10)
+        #expect(stats.them.possessionTime == 20)
+        #expect(stats.us.passesFailed == 1)
+        #expect(stats.us.passAccuracy == 0)
+    }
+
+    @Test func failedPassOutOfBoundsThenThrowIn() {
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .failed, at: 10)
+        log.record(.throwIn, team: .them, at: 11)     // throw-in timeout 10 s, resumes at 21
+        log.endPeriod(at: 30)
+        let stats = log.stats()
+        #expect(stats.us.possessionTime == 10)
+        #expect(stats.them.possessionTime == 10)  // 1 s before the throw-in + 9 s after it
+        #expect(stats.deadTime == 10)
+    }
+
+    @Test func accuracyAndPassesPerPossession() {
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .completed, at: 2)
+        log.record(.pass, team: .us, detail: .completed, at: 4)
+        log.record(.pass, team: .us, detail: .failed, at: 6)
+        log.record(.possession, team: .us, at: 20)
+        log.record(.pass, team: .us, detail: .completed, at: 22)
+        log.endPeriod(at: 40)
+        let us = log.stats().us
+        #expect(us.passes == 4)
+        #expect(us.passesCompleted == 3)
+        #expect(us.passAccuracy == 0.75)
+        #expect(us.possessions == 2)
+        #expect(us.passesPerPossession == 2)
+    }
+
+    @Test func completedPassByTeamWithoutBallGivesThemPossession() {
+        // The coach missed the interception tap but tagged the next pass.
+        var log = MatchLog()
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .them, detail: .completed, at: 10)
+        log.endPeriod(at: 30)
+        #expect(log.stats().them.possessionTime == 20)
+    }
+
+    @Test func passesTrackedIsStoredWithTheMatch() throws {
+        var log = MatchLog()
+        log.passesTracked = true
+        let decoded = try JSONDecoder().decode(MatchLog.self, from: JSONEncoder().encode(log))
+        #expect(decoded.passesTracked)
+    }
+}
+
 @Suite("Undo and edit")
 struct UndoEditTests {
     @Test func undoRemovesLastEventAndRestoresStats() {

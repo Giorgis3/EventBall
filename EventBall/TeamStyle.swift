@@ -25,6 +25,7 @@ extension EventType {
         switch self {
         case .kickOff: return "Kick-off"
         case .possession: return "Possession"
+        case .pass: return "Pass"
         case .shot: return "Shot"
         case .goal: return "Goal"
         case .corner: return "Corner"
@@ -47,6 +48,8 @@ extension EventDetail {
         case .blocked: return "blocked"
         case .yellow: return "yellow"
         case .red: return "red"
+        case .completed: return "completed"
+        case .failed: return "failed"
         }
     }
 }

@@ -23,6 +23,15 @@ final class LiveMatchModel {
 
     var nextHalf: Int { (log.periods.last?.index ?? 0) + 1 }
 
+    /// Whether passes are tagged in this match. Can only be changed before the 1st half starts.
+    var countPasses: Bool {
+        get { log.passesTracked }
+        set {
+            guard log.periods.isEmpty else { return }
+            log.passesTracked = newValue
+        }
+    }
+
     /// Two halves for now; extra time can come with match setup later.
     var canStartHalf: Bool { !isRunning && nextHalf <= 2 }
 
@@ -58,7 +67,7 @@ final class LiveMatchModel {
 
     /// The big team button. Depending on the situation it means:
     /// kick-off (first tap of the half), restart (this team was awarded a restart),
-    /// or "this team now has the ball".
+    /// "this team won the ball", or – with passes on and this team on the ball – a completed pass.
     func tapPossession(_ team: Team, now: Date = .now) {
         guard isRunning else { return }
         let state = log.ballState(at: elapsed(at: now))
@@ -68,7 +77,15 @@ final class LiveMatchModel {
             tag(.kickOff, team: team, now: now)
         } else if state.owner != team {
             tag(.possession, team: team, now: now)
+        } else if countPasses {
+            tag(.pass, team: team, detail: .completed, now: now)
         }
+    }
+
+    /// Swipe up on a team button: that team lost the ball with a pass.
+    func failedPass(_ team: Team, now: Date = .now) {
+        guard isRunning, countPasses else { return }
+        tag(.pass, team: team, detail: .failed, now: now)
     }
 
     func undo() {
@@ -119,7 +136,11 @@ final class LiveMatchModel {
 
     func describe(_ event: MatchEvent) -> String {
         var text = event.type.title
-        if let detail = event.detail { text += " (\(detail.title))" }
+        if event.type == .pass {
+            text += event.detail == .failed ? " ✗" : " ✓"
+        } else if let detail = event.detail {
+            text += " (\(detail.title))"
+        }
         if let team = event.team { text += " · \(team.style.name)" }
         return text + " · \(clockText(event.time))"
     }

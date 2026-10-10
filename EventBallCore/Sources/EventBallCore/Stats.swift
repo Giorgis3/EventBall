@@ -17,8 +17,21 @@ public struct TeamStats: Hashable, Sendable {
     public var goalKicks = 0
     public var yellowCards = 0
     public var redCards = 0
+    public var passes = 0
+    public var passesCompleted = 0
+    public var passesFailed = 0
 
     public init() {}
+
+    /// Completed passes as a share of all passes (0...1), or `nil` with no passes.
+    public var passAccuracy: Double? {
+        passes > 0 ? Double(passesCompleted) / Double(passes) : nil
+    }
+
+    /// Average number of passes per possession, or `nil` with no possessions.
+    public var passesPerPossession: Double? {
+        possessions > 0 ? Double(passes) / Double(possessions) : nil
+    }
 
     /// Average possession length in seconds, or `nil` with no possessions.
     public var averagePossession: TimeInterval? {
@@ -91,6 +104,9 @@ public struct MatchStats: Hashable, Sendable {
                 stats[team].goalKicks += 1
             case .card:
                 if event.detail == .red { stats[team].redCards += 1 } else { stats[team].yellowCards += 1 }
+            case .pass:
+                stats[team].passes += 1
+                if event.detail == .failed { stats[team].passesFailed += 1 } else { stats[team].passesCompleted += 1 }
             case .kickOff, .possession, .restart, .deadBall:
                 break
             }

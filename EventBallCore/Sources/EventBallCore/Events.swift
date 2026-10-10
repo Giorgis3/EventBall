@@ -12,6 +12,7 @@ public enum Team: String, Codable, Hashable, Sendable, CaseIterable {
 ///
 /// What `MatchEvent.team` means depends on the type:
 /// - `kickOff`, `possession`, `corner`, `throwIn`, `goalKick`: the team that gets the ball.
+/// - `pass`: the team that passed (detail: completed / failed).
 /// - `shot`, `goal`: the team that shot or scored.
 /// - `foul`, `offside`, `card`: the team that committed it / was booked.
 /// - `restart`: the team restarting play, or `nil` = the team that was awarded the restart.
@@ -19,6 +20,7 @@ public enum Team: String, Codable, Hashable, Sendable, CaseIterable {
 public enum EventType: String, Codable, Hashable, Sendable, CaseIterable {
     case kickOff
     case possession
+    case pass
     case shot
     case goal
     case corner
@@ -31,8 +33,10 @@ public enum EventType: String, Codable, Hashable, Sendable, CaseIterable {
     case deadBall
 }
 
-/// Extra information for some event types: shot outcome or card color.
+/// Extra information for some event types: shot outcome, card color or pass outcome.
 public enum EventDetail: String, Codable, Hashable, Sendable {
+    case completed
+    case failed
     case onTarget
     case offTarget
     case blocked
@@ -99,6 +103,10 @@ extension MatchEvent {
         case .kickOff, .possession:
             guard let team else { return .unchanged }
             return .give(team)
+        case .pass:
+            // Completed: the passing team has (or keeps) the ball. Failed: the other team has it now.
+            guard let team else { return .unchanged }
+            return .give(detail == .failed ? team.opponent : team)
         case .corner, .throwIn, .goalKick:
             guard let team else { return .unchanged }
             return .awaitRestart(team)
