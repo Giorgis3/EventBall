@@ -8,7 +8,7 @@ struct NewGameView: View {
 
     @State private var opponent = ""
     @State private var weAreHome = true
-    @State private var countPasses = false
+    @State private var countPasses = true
 
     /// Called with the new match when the user taps Start.
     let onStart: (Match) -> Void
