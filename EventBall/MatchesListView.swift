@@ -12,6 +12,8 @@ struct MatchesListView: View {
     @State private var showSettings = false
     @State private var startedMatch: Match?
     @State private var matchToDelete: Match?
+    @State private var exportFiles: [URL]?
+    @State private var exportError: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -27,6 +29,13 @@ struct MatchesListView: View {
                             Label("Delete", systemImage: "trash")
                         }
                         .tint(.red)
+
+                        Button {
+                            export(match)
+                        } label: {
+                            Label("Export", systemImage: "square.and.arrow.up")
+                        }
+                        .tint(.blue)
                     }
                 }
             }
@@ -81,6 +90,27 @@ struct MatchesListView: View {
             } message: {
                 Text("The match and all its tagged events will be removed. This can't be undone.")
             }
+            .sheet(isPresented: Binding(get: { exportFiles != nil },
+                                        set: { if !$0 { exportFiles = nil } })) {
+                ShareSheet(items: exportFiles ?? [])
+                    .presentationDetents([.medium, .large])
+            }
+            .alert("Export failed",
+                   isPresented: Binding(get: { exportError != nil },
+                                        set: { if !$0 { exportError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(exportError ?? "")
+            }
+        }
+    }
+
+    /// Creates the JSON + CSV files and opens the share sheet.
+    private func export(_ match: Match) {
+        do {
+            exportFiles = try MatchExport.writeFiles(for: match)
+        } catch {
+            exportError = error.localizedDescription
         }
     }
 
