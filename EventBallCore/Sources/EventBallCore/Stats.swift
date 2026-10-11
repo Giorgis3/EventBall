@@ -88,10 +88,14 @@ public struct MatchStats: Hashable, Sendable {
                 stats[team].shots += 1
                 if event.detail == .onTarget { stats[team].shotsOnTarget += 1 }
             case .goal:
-                // A goal is also a shot on target.
+                // A goal is also a shot on target – unless it was tapped together with
+                // an on-target shot (then that shot already counts as the attempt).
                 stats[team].goals += 1
-                stats[team].shots += 1
-                stats[team].shotsOnTarget += 1
+                let shots = events.filter { $0.team == team && $0.type == .shot }
+                if !ShotCounter.isPaired(event, with: shots) {
+                    stats[team].shots += 1
+                    stats[team].shotsOnTarget += 1
+                }
             case .corner:
                 stats[team].corners += 1
             case .foul:

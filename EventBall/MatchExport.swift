@@ -122,7 +122,7 @@ enum MatchExport {
         String(format: "%.3f", value)
     }
 
-    private static func escape(_ field: String) -> String {
+    nonisolated private static func escape(_ field: String) -> String {
         if field.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" }) {
             return "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
