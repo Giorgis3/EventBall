@@ -7,6 +7,8 @@ import EventBallCore
 struct MatchReportView: View {
     let match: Match
     @State private var scope: Scope
+    @State private var shareFiles: [URL]?
+    @State private var shareError: String?
 
     enum Scope: Hashable {
         case half(Int)
@@ -21,7 +23,6 @@ struct MatchReportView: View {
     var body: some View {
         let log = match.log
         let period: Int? = { if case .half(let i) = scope { return i }; return nil }()
-        let stats = log.stats(period: period)
         let fullStats = log.stats()
 
         ScrollView {
@@ -36,13 +37,7 @@ struct MatchReportView: View {
                     .pickerStyle(.segmented)
                     .padding(.top, 14)
                 }
-                ballInPlay(stats)
-                keyNumbers(stats, passes: log.passesTracked)
-                whoHadTheBall(log, period: period)
-                timeWindows(log, period: period)
-                if log.passesTracked {
-                    passing(log, period: period)
-                }
+                sections(log, period: period)
                 footnote
             }
             .padding(.horizontal, 20)
@@ -55,6 +50,78 @@ struct MatchReportView: View {
         .navigationTitle("Report")
         .navigationBarTitleDisplayMode(.inline)
         .preferredColorScheme(.light)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Share as PDF") { share(.pdf) }
+                    Button("Share as image") { share(.image) }
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
+        .sheet(isPresented: Binding(get: { shareFiles != nil }, set: { if !$0 { shareFiles = nil } })) {
+            ShareSheet(items: shareFiles ?? [])
+                .presentationDetents([.medium, .large])
+        }
+        .alert("Sharing failed",
+               isPresented: Binding(get: { shareError != nil }, set: { if !$0 { shareError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(shareError ?? "")
+        }
+    }
+
+    /// Everything below the header for one half (`period`) or the whole match (`nil`).
+    @ViewBuilder
+    private func sections(_ log: MatchLog, period: Int?) -> some View {
+        let stats = log.stats(period: period)
+        ballInPlay(stats)
+        keyNumbers(stats, passes: log.passesTracked)
+        whoHadTheBall(log, period: period)
+        timeWindows(log, period: period)
+        if log.passesTracked {
+            passing(log, period: period)
+        }
+    }
+
+    // MARK: Sharing
+
+    /// The full report as one long page at phone width: header, then Match, 1st half, 2nd half.
+    private var exportPage: some View {
+        let log = match.log
+        let parts: [(period: Int?, title: String)] = log.periods.count >= 2
+            ? [(nil, "Match"), (1, "1st half"), (2, "2nd half")]
+            : log.periods.map { ($0.index, $0.index == 1 ? "1st half" : "2nd half") }
+        return VStack(alignment: .leading, spacing: 0) {
+            header(log: log, score: log.stats())
+            ForEach(parts, id: \.title) { part in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(part.title)
+                        .font(.title2.bold())
+                        .padding(.top, 32)
+                    Rectangle().fill(ReportStyle.line).frame(height: 1).padding(.top, 6)
+                    sections(log, period: part.period)
+                }
+            }
+            footnote
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 24)
+        .frame(width: ReportExport.pageWidth)
+        .foregroundStyle(ReportStyle.ink)
+        .background(ReportStyle.surface)
+        .environment(\.colorScheme, .light)
+    }
+
+    private func share(_ format: ReportExport.Format) {
+        do {
+            let url = try ReportExport.write(exportPage, as: format,
+                                             name: MatchExport.fileBaseName(for: match) + "-report")
+            shareFiles = [url]
+        } catch {
+            shareError = error.localizedDescription
+        }
     }
 
     // MARK: Teams and colours
@@ -282,13 +349,18 @@ struct MatchReportView: View {
         let one: (Double?) -> String = { $0.map { String(format: "%.1f", $0) } ?? "–" }
         return VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Passing sequences")
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                tile("Completed passes per sequence", one(h.averageCompletedPasses), one(a.averageCompletedPasses))
-                tile("Longest passing move", "\(h.longestPassingMove)", "\(a.longestPassingMove)")
-                tile("Avg. length of a sequence",
-                     h.averageLength.map { "\(Int($0.rounded()))s" } ?? "–",
-                     a.averageLength.map { "\(Int($0.rounded()))s" } ?? "–")
-                tile("Passes before a shot (avg.)", one(h.averagePassesBeforeShot), one(a.averagePassesBeforeShot))
+            // Plain stacks (not a lazy grid) so the tiles also show up in the shared PDF / image.
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    tile("Completed passes per sequence", one(h.averageCompletedPasses), one(a.averageCompletedPasses))
+                    tile("Longest passing move", "\(h.longestPassingMove)", "\(a.longestPassingMove)")
+                }
+                HStack(spacing: 8) {
+                    tile("Avg. length of a sequence",
+                         h.averageLength.map { "\(Int($0.rounded()))s" } ?? "–",
+                         a.averageLength.map { "\(Int($0.rounded()))s" } ?? "–")
+                    tile("Passes before a shot (avg.)", one(h.averagePassesBeforeShot), one(a.averagePassesBeforeShot))
+                }
             }
             Text("Sequences by number of completed passes").font(.caption).foregroundStyle(ReportStyle.ink2)
             let maxBucket = max((h.lengthBuckets + a.lengthBuckets).max() ?? 1, 1)
