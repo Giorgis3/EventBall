@@ -10,6 +10,9 @@ public struct PossessionSegment: Hashable, Sendable {
     /// The event that ended this segment, or `nil` if the period ended.
     /// An automatic resume after a restart timeout shows as `.restart`.
     public var endedBy: EventType?
+    /// The team of the event that ended this segment (e.g. the team that fouled or takes the throw-in).
+    /// `nil` when the period ended, after an automatic resume, or when the event has no team.
+    public var endedByTeam: Team?
     /// `true` when this segment began by an automatic resume (restart timeout),
     /// so its start time is an estimate rather than a tap.
     public var startEstimated: Bool
@@ -22,6 +25,7 @@ public struct PossessionSegment: Hashable, Sendable {
         end: TimeInterval,
         owner: Team?,
         endedBy: EventType?,
+        endedByTeam: Team? = nil,
         startEstimated: Bool = false
     ) {
         self.period = period
@@ -29,6 +33,7 @@ public struct PossessionSegment: Hashable, Sendable {
         self.end = end
         self.owner = owner
         self.endedBy = endedBy
+        self.endedByTeam = endedByTeam
         self.startEstimated = startEstimated
     }
 }
@@ -91,12 +96,12 @@ public enum PossessionEngine {
         var segmentEstimated = false
 
         // Moves to a new state; a segment closes whenever the owner changes.
-        func transition(to newState: BallState, at time: TimeInterval, cause: EventType, estimated: Bool = false) {
+        func transition(to newState: BallState, at time: TimeInterval, cause: EventType, team: Team? = nil, estimated: Bool = false) {
             if newState.owner != state.owner {
                 if time > segmentStart {
                     segments.append(PossessionSegment(
                         period: period, start: segmentStart, end: time,
-                        owner: state.owner, endedBy: cause, startEstimated: segmentEstimated
+                        owner: state.owner, endedBy: cause, endedByTeam: team, startEstimated: segmentEstimated
                     ))
                 }
                 segmentStart = time
@@ -118,20 +123,20 @@ public enum PossessionEngine {
             case .unchanged:
                 continue
             case .dead:
-                transition(to: .dead, at: event.time, cause: event.type)
+                transition(to: .dead, at: event.time, cause: event.type, team: event.team)
             case .give(let team):
-                transition(to: .live(team), at: event.time, cause: event.type)
+                transition(to: .live(team), at: event.time, cause: event.type, team: event.team)
             case .awaitRestart(let team):
                 let timeout = timeouts.timeout(for: event.type) ?? 0
                 transition(
                     to: .awaitingRestart(team: team, since: event.time, autoResumeAt: event.time + timeout),
-                    at: event.time, cause: event.type
+                    at: event.time, cause: event.type, team: event.team
                 )
             case .resume(let team):
                 if case let .awaitingRestart(awarded, _, _) = state {
-                    transition(to: .live(team ?? awarded), at: event.time, cause: event.type)
+                    transition(to: .live(team ?? awarded), at: event.time, cause: event.type, team: event.team)
                 } else if let team {
-                    transition(to: .live(team), at: event.time, cause: event.type)
+                    transition(to: .live(team), at: event.time, cause: event.type, team: event.team)
                 }
             }
         }

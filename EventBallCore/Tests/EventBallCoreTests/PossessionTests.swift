@@ -487,7 +487,7 @@ struct ReportTests {
         log.record(.pass, team: .us, detail: .failed, at: 48)              // 7 passes
         log.endPeriod(at: 60)
 
-        let us = log.possessionSummary(for: .us)
+        let us = log.sequenceSummary(for: .us)
         #expect(us.count == 4)
         #expect(us.averageCompletedPasses == 3.25)
         #expect(us.longestPassingMove == 7)
@@ -497,7 +497,75 @@ struct ReportTests {
         #expect(us.averagePassesBeforeShot == 4)
         #expect(us.endings[.badPass] == 3)
         #expect(us.endings[.opponentWonIt] == 1)
-        #expect(log.possessionSummary(for: .them).count == 4)
+        #expect(log.sequenceSummary(for: .them).count == 4)
+    }
+
+    @Test func throwInWonSplitsTheSequenceNotThePossession() {
+        // 4 passes, throw-in won, 4 passes → sequences of 4 and 4, one possession of 8.
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        for t in [1.0, 2.0, 3.0, 4.0] { log.record(.pass, team: .us, detail: .completed, at: t) }
+        log.record(.throwIn, team: .us, at: 5)
+        log.record(.restart, team: nil, at: 8)
+        for t in [9.0, 10.0, 11.0, 12.0] { log.record(.pass, team: .us, detail: .completed, at: t) }
+        log.record(.pass, team: .us, detail: .failed, at: 13)
+        log.endPeriod(at: 20)
+
+        let ours = log.sequences().filter { $0.team == .us }
+        let endings: [SequenceEnding] = [.throwInWon, .badPass]
+        #expect(ours.map(\.completedPasses) == [4, 4])
+        #expect(ours.map(\.ending) == endings)
+        #expect(log.sequenceSummary(for: .us).longestPassingMove == 4)
+
+        let possessions = log.possessions().filter { $0.team == .us }
+        #expect(possessions.count == 1)
+        #expect(possessions[0].completedPasses == 8)
+    }
+
+    @Test func foulWonAndCornerWonEndTheSequence() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .completed, at: 2)
+        log.record(.foul, team: .them, at: 5)                      // they foul us
+        log.record(.restart, team: nil, at: 7)
+        log.record(.pass, team: .us, detail: .completed, at: 9)
+        log.record(.corner, team: .us, at: 12)                     // corner for us
+        log.record(.restart, team: nil, at: 15)
+        log.record(.pass, team: .us, detail: .completed, at: 17)
+        log.endPeriod(at: 25)
+
+        let qs = log.sequences()
+        let endings: [SequenceEnding] = [.foulWon, .cornerWon, .endOfHalf]
+        let starts: [TimeInterval] = [0, 7, 15]
+        let allOurs = qs.allSatisfy { $0.team == .us }
+        #expect(allOurs)
+        #expect(qs.map(\.ending) == endings)
+        #expect(qs.map(\.start) == starts)
+        #expect(qs.map(\.completedPasses) == [1, 1, 1])
+        #expect(log.possessions().count == 1)
+    }
+
+    @Test func theirRestartEndsSequenceAndPossession() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .completed, at: 2)
+        log.record(.throwIn, team: .them, at: 5)                   // ball out, their throw-in
+        log.record(.restart, team: nil, at: 8)
+        log.record(.foul, team: .them, at: 12)                     // they foul: their sequence ends
+        log.record(.restart, team: nil, at: 14)
+        log.endPeriod(at: 20)
+
+        let us = log.sequences().filter { $0.team == .us }
+        let them = log.sequences().filter { $0.team == .them }
+        let usEndings: [SequenceEnding] = [.ballOut, .endOfHalf]
+        let themEndings: [SequenceEnding] = [.foulCommitted]
+        #expect(us.map(\.ending) == usEndings)
+        #expect(them.map(\.ending) == themEndings)
+        #expect(log.possessions().first?.ending == PossessionEnding.ballOut)
+        #expect(log.possessions().count == 3)
     }
 
     @Test func shotAndGoalTappedTogetherCountOnce() {

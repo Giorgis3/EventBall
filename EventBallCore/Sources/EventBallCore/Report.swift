@@ -1,7 +1,9 @@
 import Foundation
 
 // Everything the match report needs beyond the basic stats:
-// possessions (with how they ended and their passes), summaries per team, and time windows.
+// possessions (from winning the ball until the other team has it), sequences (a spell of play by one
+// team, ended by the other team winning it, the ball going out, a foul or a stoppage),
+// sequence summaries per team, and time windows.
 
 /// How a possession ended (from the tap that gave the ball away).
 public enum PossessionEnding: String, Codable, Hashable, Sendable, CaseIterable {
@@ -43,36 +45,82 @@ public struct Possession: Hashable, Sendable {
     public var hasShot: Bool { shots > 0 }
 }
 
-/// Possession and passing-sequence numbers for one team.
-public struct PossessionSummary: Hashable, Sendable {
+/// How a sequence ended. A sequence ends whenever the ball goes dead or the other team gets it,
+/// so (unlike a possession) it can end with something good for the team: a foul, corner or throw-in won.
+public enum SequenceEnding: String, Codable, Hashable, Sendable, CaseIterable {
+    /// Swipe up: a failed pass.
+    case badPass
+    /// The other team's button was tapped (tackle, interception, loose ball).
+    case opponentWonIt
+    /// Throw-in, goal kick or corner for the other team.
+    case ballOut
+    /// The other team fouled us: free kick for us.
+    case foulWon
+    case cornerWon
+    case throwInWon
+    /// This team committed a foul.
+    case foulCommitted
+    case offside
+    case shotOffTarget
+    case goal
+    /// Dead ball (injury, stoppage).
+    case stoppage
+    case endOfHalf
+    case other
+}
+
+/// One sequence: a spell of live play by one team. It ends when the ball goes dead
+/// (out, foul, offside, goal, stoppage) or the other team gets it.
+/// E.g. 4 passes, throw-in won, 4 passes = two sequences of 4 passes, one possession.
+public struct PlaySequence: Hashable, Sendable {
+    public var period: Int
+    public var team: Team
+    public var start: TimeInterval
+    public var end: TimeInterval
+    /// Seconds of live ball (a sequence never contains dead time).
+    public var liveTime: TimeInterval
+    public var completedPasses: Int
+    public var failedPasses: Int
+    /// Shot attempts (a goal tapped together with an on-target shot counts once).
+    public var shots: Int
+    public var goals: Int
+    /// Completed passes before the first shot, or `nil` without a shot.
+    public var passesBeforeFirstShot: Int?
+    public var ending: SequenceEnding
+
+    public var hasShot: Bool { shots > 0 }
+}
+
+/// Sequence and passing numbers for one team.
+public struct SequenceSummary: Hashable, Sendable {
     public var count = 0
-    /// Average seconds of live ball per possession.
+    /// Average seconds of live ball per sequence.
     public var averageLength: TimeInterval?
     public var averageCompletedPasses: Double?
-    /// Most completed passes in one possession.
+    /// Most completed passes in one sequence.
     public var longestPassingMove = 0
-    /// Possessions with 0 · 1–2 · 3–5 · 6+ completed passes.
+    /// Sequences with 0 · 1–2 · 3–5 · 6+ completed passes.
     public var lengthBuckets = [0, 0, 0, 0]
-    public var endings: [PossessionEnding: Int] = [:]
+    public var endings: [SequenceEnding: Int] = [:]
     public var withShot = 0
-    /// Possessions with a shot after 3 or more completed passes.
+    /// Sequences with a shot after 3 or more completed passes.
     public var withShotAfterThreePlusPasses = 0
     public var averagePassesBeforeShot: Double?
 
     public static let bucketLabels = ["0", "1–2", "3–5", "6+"]
 
-    public init(_ possessions: [Possession]) {
-        count = possessions.count
+    public init(_ sequences: [PlaySequence]) {
+        count = sequences.count
         guard count > 0 else { return }
-        averageLength = possessions.map(\.liveTime).reduce(0, +) / Double(count)
-        averageCompletedPasses = Double(possessions.map(\.completedPasses).reduce(0, +)) / Double(count)
-        longestPassingMove = possessions.map(\.completedPasses).max() ?? 0
-        for p in possessions {
-            let n = p.completedPasses
+        averageLength = sequences.map(\.liveTime).reduce(0, +) / Double(count)
+        averageCompletedPasses = Double(sequences.map(\.completedPasses).reduce(0, +)) / Double(count)
+        longestPassingMove = sequences.map(\.completedPasses).max() ?? 0
+        for q in sequences {
+            let n = q.completedPasses
             lengthBuckets[n == 0 ? 0 : n <= 2 ? 1 : n <= 5 ? 2 : 3] += 1
-            endings[p.ending, default: 0] += 1
+            endings[q.ending, default: 0] += 1
         }
-        let shooting = possessions.filter(\.hasShot)
+        let shooting = sequences.filter(\.hasShot)
         withShot = shooting.count
         withShotAfterThreePlusPasses = shooting.filter { ($0.passesBeforeFirstShot ?? 0) >= 3 }.count
         if !shooting.isEmpty {
@@ -111,32 +159,64 @@ extension MatchLog {
         let active = activeEvents
         return groups.compactMap { group in
             guard let first = group.first, let last = group.last, let team = first.owner else { return nil }
-            let mine = active.filter {
-                $0.period == first.period && $0.team == team && $0.time >= first.start && $0.time <= last.end
-            }
-            let firstShotTime = mine.filter { $0.type == .shot || $0.type == .goal }.map(\.time).min()
-            let attempts = ShotCounter.attempts(of: team, in: mine)
+            let t = Self.tally(team: team, period: first.period, from: first.start, to: last.end, in: active)
             return Possession(
                 period: first.period,
                 team: team,
                 start: first.start,
                 end: last.end,
                 liveTime: group.map(\.duration).reduce(0, +),
-                completedPasses: mine.filter { $0.type == .pass && $0.detail != .failed }.count,
-                failedPasses: mine.filter { $0.type == .pass && $0.detail == .failed }.count,
-                shots: attempts.shots,
-                goals: mine.filter { $0.type == .goal }.count,
-                passesBeforeFirstShot: firstShotTime.map { shotTime in
-                    mine.filter { $0.type == .pass && $0.detail != .failed && $0.time < shotTime }.count
-                },
+                completedPasses: t.completed,
+                failedPasses: t.failed,
+                shots: t.shots,
+                goals: t.goals,
+                passesBeforeFirstShot: t.passesBeforeFirstShot,
                 ending: Self.ending(for: last.endedBy)
             )
         }
     }
 
-    /// Possession summary for one team (whole match or one period).
-    public func possessionSummary(for team: Team, period: Int? = nil, currentTime: TimeInterval? = nil) -> PossessionSummary {
-        PossessionSummary(possessions(period: period, currentTime: currentTime).filter { $0.team == team })
+    /// All sequences, in order, for the whole match or one period: one per stretch of live play by a team.
+    public func sequences(period: Int? = nil, currentTime: TimeInterval? = nil) -> [PlaySequence] {
+        let active = activeEvents
+        return segments(period: period, currentTime: currentTime).compactMap { segment in
+            guard let team = segment.owner else { return nil }
+            let t = Self.tally(team: team, period: segment.period, from: segment.start, to: segment.end, in: active)
+            return PlaySequence(
+                period: segment.period,
+                team: team,
+                start: segment.start,
+                end: segment.end,
+                liveTime: segment.duration,
+                completedPasses: t.completed,
+                failedPasses: t.failed,
+                shots: t.shots,
+                goals: t.goals,
+                passesBeforeFirstShot: t.passesBeforeFirstShot,
+                ending: Self.sequenceEnding(for: segment, team: team)
+            )
+        }
+    }
+
+    /// Sequence summary for one team (whole match or one period).
+    public func sequenceSummary(for team: Team, period: Int? = nil, currentTime: TimeInterval? = nil) -> SequenceSummary {
+        SequenceSummary(sequences(period: period, currentTime: currentTime).filter { $0.team == team })
+    }
+
+    /// Passes, shots and goals by `team` between two times of a period.
+    private static func tally(team: Team, period: Int, from start: TimeInterval, to end: TimeInterval, in events: [MatchEvent])
+        -> (completed: Int, failed: Int, shots: Int, goals: Int, passesBeforeFirstShot: Int?) {
+        let mine = events.filter { $0.period == period && $0.team == team && $0.time >= start && $0.time <= end }
+        let firstShotTime = mine.filter { $0.type == .shot || $0.type == .goal }.map(\.time).min()
+        return (
+            completed: mine.filter { $0.type == .pass && $0.detail != .failed }.count,
+            failed: mine.filter { $0.type == .pass && $0.detail == .failed }.count,
+            shots: ShotCounter.attempts(of: team, in: mine).shots,
+            goals: mine.filter { $0.type == .goal }.count,
+            passesBeforeFirstShot: firstShotTime.map { shotTime in
+                mine.filter { $0.type == .pass && $0.detail != .failed && $0.time < shotTime }.count
+            }
+        )
     }
 
     /// How the time between consecutive `edges` was split (possession per team and dead ball).
@@ -172,6 +252,25 @@ extension MatchLog {
         }
         edges.append(periodLength)
         return edges
+    }
+
+    /// How a sequence of `team` ended, from the event that closed its segment and whose event it was.
+    private static func sequenceEnding(for segment: PossessionSegment, team: Team) -> SequenceEnding {
+        let ours = segment.endedByTeam == team
+        switch segment.endedBy {
+        case nil: return .endOfHalf
+        case .pass: return ours ? .badPass : .opponentWonIt
+        case .possession, .kickOff: return .opponentWonIt
+        case .throwIn: return ours ? .throwInWon : .ballOut
+        case .corner: return ours ? .cornerWon : .ballOut
+        case .goalKick: return ours ? .other : .ballOut
+        case .foul: return ours ? .foulCommitted : .foulWon
+        case .offside: return ours ? .offside : .other
+        case .shot: return .shotOffTarget
+        case .goal: return ours ? .goal : .other
+        case .deadBall: return .stoppage
+        default: return .other
+        }
     }
 
     private static func ending(for cause: EventType?) -> PossessionEnding {

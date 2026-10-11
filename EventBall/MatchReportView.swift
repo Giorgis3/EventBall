@@ -270,25 +270,25 @@ struct MatchReportView: View {
     // MARK: Passing
 
     private func passing(_ log: MatchLog, period: Int?) -> some View {
-        let h = log.possessionSummary(for: .us, period: period)
-        let a = log.possessionSummary(for: .them, period: period)
+        let h = log.sequenceSummary(for: .us, period: period)
+        let a = log.sequenceSummary(for: .them, period: period)
         let mine = mySide == .us ? h : a
         let one: (Double?) -> String = { $0.map { String(format: "%.1f", $0) } ?? "–" }
         return VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Passing sequences")
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                tile("Completed passes per possession", one(h.averageCompletedPasses), one(a.averageCompletedPasses))
+                tile("Completed passes per sequence", one(h.averageCompletedPasses), one(a.averageCompletedPasses))
                 tile("Longest passing move", "\(h.longestPassingMove)", "\(a.longestPassingMove)")
-                tile("Avg. length of a possession",
+                tile("Avg. length of a sequence",
                      h.averageLength.map { "\(Int($0.rounded()))s" } ?? "–",
                      a.averageLength.map { "\(Int($0.rounded()))s" } ?? "–")
                 tile("Passes before a shot (avg.)", one(h.averagePassesBeforeShot), one(a.averagePassesBeforeShot))
             }
-            Text("Possessions by number of completed passes").font(.caption).foregroundStyle(ReportStyle.ink2)
+            Text("Sequences by number of completed passes").font(.caption).foregroundStyle(ReportStyle.ink2)
             let maxBucket = max((h.lengthBuckets + a.lengthBuckets).max() ?? 1, 1)
             ForEach(0..<4, id: \.self) { i in
                 HStack(spacing: 8) {
-                    Text("\(PossessionSummary.bucketLabels[i]) passes").font(.footnote).foregroundStyle(ReportStyle.ink2)
+                    Text("\(SequenceSummary.bucketLabels[i]) passes").font(.footnote).foregroundStyle(ReportStyle.ink2)
                         .frame(width: 86, alignment: .leading)
                     VStack(spacing: 2) {
                         CountBar(value: h.lengthBuckets[i], max: maxBucket, color: color(.us))
@@ -296,7 +296,7 @@ struct MatchReportView: View {
                     }
                 }
             }
-            sectionTitle("How our possessions ended")
+            sectionTitle("How our sequences ended")
             let endings = mine.endings.sorted { $0.value > $1.value }
             let maxEnding = max(endings.first?.value ?? 1, 1)
             ForEach(endings, id: \.key) { ending, count in
@@ -322,11 +322,14 @@ struct MatchReportView: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(ReportStyle.line))
     }
 
-    private func endingLabel(_ ending: PossessionEnding) -> String {
+    private func endingLabel(_ ending: SequenceEnding) -> String {
         switch ending {
-        case .badPass: return "Bad pass"
-        case .opponentWonIt: return "Opponent won it"
+        case .badPass: return "Lost on a pass"
+        case .opponentWonIt: return "Lost on the ball"
         case .ballOut: return "Ball out"
+        case .foulWon: return "Foul won"
+        case .cornerWon: return "Corner won"
+        case .throwInWon: return "Throw-in won"
         case .foulCommitted: return "Our foul"
         case .offside: return "Offside"
         case .shotOffTarget: return "Shot (off target)"
@@ -347,7 +350,7 @@ struct MatchReportView: View {
     }
 
     private var footnote: some View {
-        Text("A possession = from winning the ball until the other team has it (a throw-in or free kick for the same team doesn't end it). Possession % is the share of the time the ball was in play. \"Opponent won it\" = the other team took the ball without a bad pass from us. Shot + goal tapped together count as one shot.")
+        Text("A possession = from winning the ball until the other team has it (a throw-in or free kick for the same team doesn't end it). A sequence = a spell of play by one team; it ends when the ball goes out, there's a foul or stoppage, or the other team wins it. Possession % is the share of the time the ball was in play. \"Lost on a pass\" = our pass was misplaced or intercepted; \"Lost on the ball\" = they took it from us without a pass (tackle, duel, loose ball). Shot + goal tapped together count as one shot.")
             .font(.caption2).foregroundStyle(ReportStyle.muted)
             .padding(.top, 22)
     }
