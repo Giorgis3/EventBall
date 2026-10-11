@@ -48,6 +48,9 @@ struct MatchReportView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 16)
         }
+        .foregroundStyle(ReportStyle.ink)
+        // Always light, even when opened from the dark tagging screen.
+        .environment(\.colorScheme, .light)
         .background(ReportStyle.surface.ignoresSafeArea())
         .navigationTitle("Report")
         .navigationBarTitleDisplayMode(.inline)
@@ -172,6 +175,9 @@ struct MatchReportView: View {
             row("Fouls committed", "\(h.fouls)", "\(a.fouls)")
             row("Offsides", "\(h.offsides)", "\(a.offsides)")
             row("Throw-ins", "\(h.throwIns)", "\(a.throwIns)")
+            if h.penaltiesWon + a.penaltiesWon > 0 {
+                row("Penalties (scored)", "\(h.penaltiesWon) (\(h.penaltiesScored))", "\(a.penaltiesWon) (\(a.penaltiesScored))")
+            }
             if h.yellowCards + a.yellowCards > 0 { row("Yellow cards", "\(h.yellowCards)", "\(a.yellowCards)") }
             if h.redCards + a.redCards > 0 { row("Red cards", "\(h.redCards)", "\(a.redCards)") }
         }
@@ -330,6 +336,7 @@ struct MatchReportView: View {
         case .foulWon: return "Foul won"
         case .cornerWon: return "Corner won"
         case .throwInWon: return "Throw-in won"
+        case .penaltyWon: return "Penalty won"
         case .foulCommitted: return "Our foul"
         case .offside: return "Offside"
         case .shotOffTarget: return "Shot (off target)"

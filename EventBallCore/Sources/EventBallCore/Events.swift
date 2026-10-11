@@ -16,6 +16,7 @@ public enum Team: String, Codable, Hashable, Sendable, CaseIterable {
 /// - `shot`, `goal`: the team that shot or scored.
 /// - `foul`, `offside`, `card`: the team that committed it / was booked.
 /// - `restart`: the team restarting play, or `nil` = the team that was awarded the restart.
+/// - `penalty`: the team that won it and takes it (also counts as a foul by the other team).
 /// - `deadBall`: no team (`nil`).
 public enum EventType: String, Codable, Hashable, Sendable, CaseIterable {
     case kickOff
@@ -31,6 +32,7 @@ public enum EventType: String, Codable, Hashable, Sendable, CaseIterable {
     case card
     case restart
     case deadBall
+    case penalty
 }
 
 /// Extra information for some event types: shot outcome, card color or pass outcome.
@@ -145,6 +147,10 @@ extension MatchEvent {
             return .awaitRestart(team.opponent)
         case .restart:
             return .resume(team)
+        case .penalty:
+            // Ball dead until the taker kicks (Restart), then the kick is tagged as a shot or goal.
+            guard let team else { return .unchanged }
+            return .awaitRestart(team)
         }
     }
 }
@@ -157,7 +163,8 @@ public struct RestartTimeouts: Codable, Hashable, Sendable {
     public var corner: TimeInterval = 35
     public var foul: TimeInterval = 30
     public var offside: TimeInterval = 30
-    public var goal: TimeInterval = 60
+    public var goal: TimeInterval = 90
+    public var penalty: TimeInterval = 75
 
     public init() {}
 
@@ -174,7 +181,25 @@ public struct RestartTimeouts: Codable, Hashable, Sendable {
         case .foul: return foul
         case .offside: return offside
         case .goal: return goal
+        case .penalty: return penalty
         default: return nil
         }
+    }
+}
+
+extension RestartTimeouts {
+    /// Reads saved timeouts. Fields missing in older saved matches (e.g. `penalty`, added Oct 2026)
+    /// get today's default instead of making the match unreadable.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = RestartTimeouts.standard
+        self.init()
+        throwIn = try c.decodeIfPresent(TimeInterval.self, forKey: .throwIn) ?? d.throwIn
+        goalKick = try c.decodeIfPresent(TimeInterval.self, forKey: .goalKick) ?? d.goalKick
+        corner = try c.decodeIfPresent(TimeInterval.self, forKey: .corner) ?? d.corner
+        foul = try c.decodeIfPresent(TimeInterval.self, forKey: .foul) ?? d.foul
+        offside = try c.decodeIfPresent(TimeInterval.self, forKey: .offside) ?? d.offside
+        goal = try c.decodeIfPresent(TimeInterval.self, forKey: .goal) ?? d.goal
+        penalty = try c.decodeIfPresent(TimeInterval.self, forKey: .penalty) ?? d.penalty
     }
 }

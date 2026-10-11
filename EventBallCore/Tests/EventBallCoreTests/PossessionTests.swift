@@ -311,7 +311,7 @@ struct RestartTests {
         #expect(t.corner == 35)
         #expect(t.foul == 30)
         #expect(t.offside == 30)
-        #expect(t.goal == 60)
+        #expect(t.goal == 90)
         #expect(t.timeout(for: .shot) == 30)   // off-target shot = goal kick
     }
 
@@ -566,6 +566,75 @@ struct ReportTests {
         #expect(them.map(\.ending) == themEndings)
         #expect(log.possessions().first?.ending == PossessionEnding.ballOut)
         #expect(log.possessions().count == 3)
+    }
+
+    @Test func penaltyScored() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.penalty, team: .us, at: 10)                    // we win a penalty
+        log.record(.restart, team: nil, at: 40)
+        log.record(.goal, team: .us, at: 40)                        // Goal in the penalty box
+        log.endPeriod(at: 60)
+
+        let stats = log.stats()
+        #expect(stats.us.penaltiesWon == 1)
+        #expect(stats.us.penaltiesScored == 1)
+        #expect(stats.us.shots == 1)
+        #expect(stats.us.shotsOnTarget == 1)
+        #expect(stats.us.goals == 1)
+        #expect(stats.them.fouls == 1)                              // the penalty is their foul
+        #expect(log.sequences().first?.ending == SequenceEnding.penaltyWon)
+        #expect(log.possessions().count == 1)                       // we keep the possession
+    }
+
+    @Test func penaltySavedAndMissed() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.penalty, team: .them, at: 10)                   // they win one while we have the ball
+        log.record(.restart, team: nil, at: 20)
+        log.record(.shot, team: .them, detail: .onTarget, at: 20)   // saved
+        log.record(.possession, team: .us, at: 25)                  // our keeper holds it
+        log.record(.penalty, team: .us, at: 30)
+        log.record(.restart, team: nil, at: 40)
+        log.record(.shot, team: .us, detail: .offTarget, at: 40)    // missed
+        if case let .awaitingRestart(team, _, _) = log.ballState(at: 45) {
+            #expect(team == .them)                                  // goal kick for them
+        } else {
+            Issue.record("Expected a goal kick for them after the missed penalty")
+        }
+        log.endPeriod(at: 60)
+
+        let stats = log.stats()
+        #expect(stats.them.penaltiesWon == 1)
+        #expect(stats.them.penaltiesScored == 0)
+        #expect(stats.them.shotsOnTarget == 1)
+        #expect(stats.us.penaltiesWon == 1)
+        #expect(stats.us.penaltiesScored == 0)
+        #expect(stats.us.shots == 1)
+        #expect(stats.us.shotsOnTarget == 0)
+        #expect(stats.us.fouls == 1)
+        #expect(stats.them.fouls == 1)
+        #expect(log.sequences().first?.ending == SequenceEnding.foulCommitted)
+    }
+
+    @Test func oldSavedMatchWithoutPenaltyTimeoutStillOpens() throws {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.endPeriod(at: 10)
+        // Remove the new field, as in a match saved before penalties existed.
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(log)) as! [String: Any]
+        var timeouts = json["restartTimeouts"] as! [String: Any]
+        timeouts.removeValue(forKey: "penalty")
+        json["restartTimeouts"] = timeouts
+        let old = try JSONSerialization.data(withJSONObject: json)
+
+        let decoded = try JSONDecoder().decode(MatchLog.self, from: old)
+        #expect(decoded.restartTimeouts.penalty == 75)
+        #expect(decoded.restartTimeouts.throwIn == 10)              // saved values are kept
+        #expect(decoded.events.count == 1)
     }
 
     @Test func shotAndGoalTappedTogetherCountOnce() {

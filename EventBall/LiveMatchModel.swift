@@ -118,6 +118,24 @@ final class LiveMatchModel {
         }
     }
 
+    enum PenaltyOutcome { case goal, saved, missed }
+
+    /// The kick after a penalty, from the Goal / Saved / Missed box: records the restart and
+    /// then the goal or shot at the same moment (two taps in the log, so Undo removes them one by one).
+    func penaltyKick(_ outcome: PenaltyOutcome, team: Team, now: Date = .now) {
+        guard isRunning else { return }
+        let time = elapsed(at: now)
+        log.record(.restart, team: nil, at: time, recordedAt: now)
+        switch outcome {
+        case .goal: log.record(.goal, team: team, at: time, recordedAt: now)
+        case .saved: log.record(.shot, team: team, detail: .onTarget, at: time, recordedAt: now)
+        case .missed: log.record(.shot, team: team, detail: .offTarget, at: time, recordedAt: now)
+        }
+        persist()
+        lastTapWasGoal = (outcome == .goal)
+        tapCount += 1
+    }
+
     /// Swipe up on a team button: that team lost the ball with a pass.
     func failedPass(_ team: Team, now: Date = .now) {
         guard isRunning, countPasses else { return }
@@ -144,6 +162,13 @@ final class LiveMatchModel {
     /// Ball out of play with no restart pending (after Dead ball), once the half is under way.
     func isDeadBall(at date: Date) -> Bool {
         isRunning && hasEventsInCurrentHalf && ballState(at: date) == .dead
+    }
+
+    /// A penalty was given and the kick hasn't been tagged yet.
+    func isPenaltyPending(at date: Date) -> Bool {
+        guard isRunning, lastEvent?.type == .penalty else { return false }
+        if case .awaitingRestart = ballState(at: date) { return true }
+        return false
     }
 
     func ballState(at date: Date) -> BallState {

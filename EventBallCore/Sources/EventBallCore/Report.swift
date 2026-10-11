@@ -58,6 +58,7 @@ public enum SequenceEnding: String, Codable, Hashable, Sendable, CaseIterable {
     case foulWon
     case cornerWon
     case throwInWon
+    case penaltyWon
     /// This team committed a foul.
     case foulCommitted
     case offside
@@ -269,6 +270,7 @@ extension MatchLog {
         case .shot: return .shotOffTarget
         case .goal: return ours ? .goal : .other
         case .deadBall: return .stoppage
+        case .penalty: return ours ? .penaltyWon : .foulCommitted
         default: return .other
         }
     }
@@ -284,6 +286,7 @@ extension MatchLog {
         case .shot: return .shotOffTarget
         case .goal: return .goal
         case .deadBall: return .stoppage
+        case .penalty: return .foulCommitted
         default: return .other
         }
     }

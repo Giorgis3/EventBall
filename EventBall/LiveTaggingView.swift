@@ -7,6 +7,8 @@ import EventBallCore
 struct LiveTaggingView: View {
     @State private var model: LiveMatchModel
     @State private var confirmEndHalf = false
+    /// The team that just won a penalty: shows the Goal / Saved / Missed box.
+    @State private var penaltyTeam: Team?
 
     init(match: Match) {
         _model = State(initialValue: LiveMatchModel(match: match))
@@ -21,7 +23,8 @@ struct LiveTaggingView: View {
                     MomentumStrip(segments: model.segmentsForStrip(at: context.date),
                                   total: model.elapsed(at: context.date))
                         .frame(height: 14)
-                    deadBallBanner(visible: model.isDeadBall(at: context.date))
+                    deadBallBanner(visible: model.isDeadBall(at: context.date),
+                                   penalty: model.isPenaltyPending(at: context.date))
                 }
             }
             // The team columns take all the remaining height, so the buttons are as big as possible.
@@ -63,6 +66,16 @@ struct LiveTaggingView: View {
         .confirmationDialog("End \(model.halfLabel)?", isPresented: $confirmEndHalf, titleVisibility: .visible) {
             Button("End half", role: .destructive) { model.endHalf() }
         }
+        // Tap when the kick is taken. "Later" = tag it by hand (Restart, then Shot / Goal).
+        .confirmationDialog("Penalty – tap when it's taken",
+                            isPresented: Binding(get: { penaltyTeam != nil }, set: { if !$0 { penaltyTeam = nil } }),
+                            titleVisibility: .visible,
+                            presenting: penaltyTeam) { team in
+            Button("Goal") { model.penaltyKick(.goal, team: team) }
+            Button("Saved") { model.penaltyKick(.saved, team: team) }
+            Button("Missed") { model.penaltyKick(.missed, team: team) }
+            Button("Later", role: .cancel) {}
+        }
     }
 
     // MARK: Header
@@ -84,14 +97,14 @@ struct LiveTaggingView: View {
     }
 
     /// Shown while the ball is dead after a Dead ball tap. Space is always reserved so the layout doesn't jump.
-    private func deadBallBanner(visible: Bool) -> some View {
-        Text("DEAD BALL · tap the team that restarts")
+    private func deadBallBanner(visible: Bool, penalty: Bool) -> some View {
+        Text(penalty ? "PENALTY · waiting for the kick" : "DEAD BALL · tap the team that restarts")
             .font(.subheadline.bold())
             .foregroundStyle(.black)
             .frame(maxWidth: .infinity, minHeight: 30)
             .background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
-            .opacity(visible ? 1 : 0)
-            .accessibilityHidden(!visible)
+            .opacity(visible || penalty ? 1 : 0)
+            .accessibilityHidden(!(visible || penalty))
     }
 
     // MARK: Team column
@@ -209,6 +222,10 @@ struct LiveTaggingView: View {
     private func moreMenu(_ team: Team) -> some View {
         Menu {
             Button("Offside") { model.tag(.offside, team: team) }
+            Button("Penalty") {
+                model.tag(.penalty, team: team)
+                penaltyTeam = team
+            }
             Button("Yellow card") { model.tag(.card, team: team, detail: .yellow) }
             Button("Red card") { model.tag(.card, team: team, detail: .red) }
         } label: {

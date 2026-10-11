@@ -35,6 +35,7 @@ extension EventType {
         case .card: return "Card"
         case .restart: return "Restart"
         case .deadBall: return "Dead ball"
+        case .penalty: return "Penalty"
         }
     }
 }
