@@ -48,6 +48,18 @@ struct LiveTaggingView: View {
         .navigationBarBackButtonHidden(model.isRunning)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        // Report: available when the clock is stopped and at least one half has been played.
+        .toolbar {
+            if !model.isRunning && !model.log.periods.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        MatchReportView(match: model.match)
+                    } label: {
+                        Label("Report", systemImage: "chart.bar.doc.horizontal")
+                    }
+                }
+            }
+        }
         .confirmationDialog("End \(model.halfLabel)?", isPresented: $confirmEndHalf, titleVisibility: .visible) {
             Button("End half", role: .destructive) { model.endHalf() }
         }

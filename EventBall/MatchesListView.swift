@@ -64,7 +64,12 @@ struct MatchesListView: View {
                 }
             }
             .navigationDestination(for: Match.self) { match in
-                LiveTaggingView(match: match)
+                let periods = match.log.periods
+                if periods.count >= 2 && periods.allSatisfy({ $0.length != nil }) {
+                    MatchReportView(match: match)
+                } else {
+                    LiveTaggingView(match: match)
+                }
             }
             .sheet(isPresented: $showNewGame, onDismiss: openStartedMatch) {
                 NewGameView { match in
