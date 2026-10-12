@@ -30,16 +30,28 @@ final class Match {
         self.logData = (try? JSONEncoder().encode(log)) ?? Data()
     }
 
-    /// The event log, decoded from storage.
+    /// The event log, decoded from storage. Empty if the stored data can't be read – check `isReadable` first.
     var log: MatchLog {
         (try? JSONDecoder().decode(MatchLog.self, from: logData)) ?? MatchLog(id: id)
     }
 
-    /// Stores a new version of the event log.
-    func save(_ log: MatchLog) {
-        if let data = try? JSONEncoder().encode(log) {
-            logData = data
+    /// Why the stored log can't be read by this version of the app, or `nil` if it reads fine.
+    var readError: String? {
+        do {
+            _ = try JSONDecoder().decode(MatchLog.self, from: logData)
+            return nil
+        } catch {
+            return String(describing: error)
         }
+    }
+
+    var isReadable: Bool { readError == nil }
+
+    /// Stores a new version of the event log.
+    /// Never overwrites data this version can't read: it may be a real match saved by another version.
+    func save(_ log: MatchLog) {
+        guard isReadable, let data = try? JSONEncoder().encode(log) else { return }
+        logData = data
     }
 
     /// The name shown for each side of the screen (home = left = engine's `.us`).

@@ -9,12 +9,19 @@ import EventBallCore
 enum MatchExport {
 
     /// Writes both files to a temporary folder and returns their URLs.
+    /// For an unreadable match: only the raw stored data (`…-raw.json`), unchanged.
     static func writeFiles(for match: Match) throws -> [URL] {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("EventBallExport-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
         let base = fileBaseName(for: match)
+        // A match this version can't read: hand over the stored data exactly as it is.
+        guard match.isReadable else {
+            let rawURL = folder.appendingPathComponent("\(base)-raw.json")
+            try match.logData.write(to: rawURL, options: .atomic)
+            return [rawURL]
+        }
         let jsonURL = folder.appendingPathComponent("\(base).json")
         let csvURL = folder.appendingPathComponent("\(base)-events.csv")
         try json(for: match).write(to: jsonURL, options: .atomic)

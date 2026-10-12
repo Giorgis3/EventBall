@@ -64,8 +64,9 @@ struct MatchesListView: View {
                 }
             }
             .navigationDestination(for: Match.self) { match in
-                let periods = match.log.periods
-                if periods.count >= 2 && periods.allSatisfy({ $0.length != nil }) {
+                if !match.isReadable {
+                    UnreadableMatchView(match: match)
+                } else if match.log.periods.count >= 2 && match.log.periods.allSatisfy({ $0.length != nil }) {
                     MatchReportView(match: match)
                 } else {
                     LiveTaggingView(match: match)
@@ -133,8 +134,6 @@ private struct MatchRow: View {
     let match: Match
 
     var body: some View {
-        let log = match.log
-        let score = log.stats().score
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(match.homeName) – \(match.awayName)")
@@ -144,11 +143,19 @@ private struct MatchRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            VStack(alignment: .trailing, spacing: 4) {
-                Text("\(score.us) – \(score.them)")
-                    .font(.headline)
-                    .monospacedDigit()
-                status(log)
+            if match.isReadable {
+                let log = match.log
+                let score = log.stats().score
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("\(score.us) – \(score.them)")
+                        .font(.headline)
+                        .monospacedDigit()
+                    status(log)
+                }
+            } else {
+                Text("Can't open")
+                    .font(.caption.bold())
+                    .foregroundStyle(.orange)
             }
         }
     }
