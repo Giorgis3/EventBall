@@ -311,7 +311,7 @@ struct RestartTests {
         #expect(t.corner == 35)
         #expect(t.foul == 30)
         #expect(t.offside == 30)
-        #expect(t.goal == 60)
+        #expect(t.goal == 90)
         #expect(t.timeout(for: .shot) == 30)   // off-target shot = goal kick
     }
 
@@ -423,6 +423,262 @@ struct PassTests {
         log.passesTracked = true
         let decoded = try JSONDecoder().decode(MatchLog.self, from: JSONEncoder().encode(log))
         #expect(decoded.passesTracked)
+    }
+}
+
+@Suite("Report")
+struct ReportTests {
+    @Test func possessionsAndHowTheyEnded() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .completed, at: 2)
+        log.record(.pass, team: .us, detail: .failed, at: 5)      // us lose it with a bad pass
+        log.record(.possession, team: .us, at: 10)                 // we win it back
+        log.record(.throwIn, team: .them, at: 15)                  // ball out
+        log.record(.restart, team: nil, at: 18)
+        log.record(.foul, team: .them, at: 25)                     // they foul
+        log.record(.restart, team: nil, at: 30)
+        log.record(.shot, team: .us, detail: .offTarget, at: 35)   // we shoot wide
+        log.endPeriod(at: 50)
+
+        let ps = log.possessions()
+        let teams: [Team] = [.us, .them, .us, .them, .us]
+        let endings: [PossessionEnding] = [.badPass, .opponentWonIt, .ballOut, .foulCommitted, .shotOffTarget]
+        let starts: [TimeInterval] = [0, 5, 10, 18, 30]
+        #expect(ps.map(\.team) == teams)
+        #expect(ps.map(\.ending) == endings)
+        #expect(ps.map(\.start) == starts)
+        #expect(ps[0].completedPasses == 1)
+        #expect(ps[0].failedPasses == 1)
+        #expect(ps[4].shots == 1)
+        #expect(ps[4].passesBeforeFirstShot == 0)
+    }
+
+    @Test func ownRestartDoesNotEndThePossession() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.throwIn, team: .us, at: 10)
+        log.record(.restart, team: nil, at: 15)
+        log.record(.pass, team: .us, detail: .completed, at: 20)
+        log.endPeriod(at: 30)
+        let ps = log.possessions()
+        #expect(ps.count == 1)
+        #expect(ps[0].liveTime == 25)
+        #expect(ps[0].ending == PossessionEnding.endOfHalf)
+        #expect(ps[0].completedPasses == 1)
+    }
+
+    @Test func passingSequenceSummary() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .failed, at: 1)               // 0 passes
+        log.record(.possession, team: .us, at: 10)
+        for t in [11.0, 12.0] { log.record(.pass, team: .us, detail: .completed, at: t) }
+        log.record(.pass, team: .us, detail: .failed, at: 13)              // 2 passes
+        log.record(.possession, team: .us, at: 20)
+        for t in [21.0, 22.0, 23.0, 24.0] { log.record(.pass, team: .us, detail: .completed, at: t) }
+        log.record(.shot, team: .us, detail: .onTarget, at: 25)            // 4 passes, then a shot
+        log.record(.possession, team: .them, at: 30)
+        log.record(.possession, team: .us, at: 40)
+        for t in stride(from: 41.0, through: 47.0, by: 1) { log.record(.pass, team: .us, detail: .completed, at: t) }
+        log.record(.pass, team: .us, detail: .failed, at: 48)              // 7 passes
+        log.endPeriod(at: 60)
+
+        let us = log.sequenceSummary(for: .us)
+        #expect(us.count == 4)
+        #expect(us.averageCompletedPasses == 3.25)
+        #expect(us.longestPassingMove == 7)
+        #expect(us.lengthBuckets == [1, 1, 1, 1])
+        #expect(us.withShot == 1)
+        #expect(us.withShotAfterThreePlusPasses == 1)
+        #expect(us.averagePassesBeforeShot == 4)
+        #expect(us.endings[.badPass] == 3)
+        #expect(us.endings[.opponentWonIt] == 1)
+        #expect(log.sequenceSummary(for: .them).count == 4)
+    }
+
+    @Test func throwInWonSplitsTheSequenceNotThePossession() {
+        // 4 passes, throw-in won, 4 passes → sequences of 4 and 4, one possession of 8.
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        for t in [1.0, 2.0, 3.0, 4.0] { log.record(.pass, team: .us, detail: .completed, at: t) }
+        log.record(.throwIn, team: .us, at: 5)
+        log.record(.restart, team: nil, at: 8)
+        for t in [9.0, 10.0, 11.0, 12.0] { log.record(.pass, team: .us, detail: .completed, at: t) }
+        log.record(.pass, team: .us, detail: .failed, at: 13)
+        log.endPeriod(at: 20)
+
+        let ours = log.sequences().filter { $0.team == .us }
+        let endings: [SequenceEnding] = [.throwInWon, .badPass]
+        #expect(ours.map(\.completedPasses) == [4, 4])
+        #expect(ours.map(\.ending) == endings)
+        #expect(log.sequenceSummary(for: .us).longestPassingMove == 4)
+
+        let possessions = log.possessions().filter { $0.team == .us }
+        #expect(possessions.count == 1)
+        #expect(possessions[0].completedPasses == 8)
+    }
+
+    @Test func foulWonAndCornerWonEndTheSequence() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .completed, at: 2)
+        log.record(.foul, team: .them, at: 5)                      // they foul us
+        log.record(.restart, team: nil, at: 7)
+        log.record(.pass, team: .us, detail: .completed, at: 9)
+        log.record(.corner, team: .us, at: 12)                     // corner for us
+        log.record(.restart, team: nil, at: 15)
+        log.record(.pass, team: .us, detail: .completed, at: 17)
+        log.endPeriod(at: 25)
+
+        let qs = log.sequences()
+        let endings: [SequenceEnding] = [.foulWon, .cornerWon, .endOfHalf]
+        let starts: [TimeInterval] = [0, 7, 15]
+        let allOurs = qs.allSatisfy { $0.team == .us }
+        #expect(allOurs)
+        #expect(qs.map(\.ending) == endings)
+        #expect(qs.map(\.start) == starts)
+        #expect(qs.map(\.completedPasses) == [1, 1, 1])
+        #expect(log.possessions().count == 1)
+    }
+
+    @Test func theirRestartEndsSequenceAndPossession() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.pass, team: .us, detail: .completed, at: 2)
+        log.record(.throwIn, team: .them, at: 5)                   // ball out, their throw-in
+        log.record(.restart, team: nil, at: 8)
+        log.record(.foul, team: .them, at: 12)                     // they foul: their sequence ends
+        log.record(.restart, team: nil, at: 14)
+        log.endPeriod(at: 20)
+
+        let us = log.sequences().filter { $0.team == .us }
+        let them = log.sequences().filter { $0.team == .them }
+        let usEndings: [SequenceEnding] = [.ballOut, .endOfHalf]
+        let themEndings: [SequenceEnding] = [.foulCommitted]
+        #expect(us.map(\.ending) == usEndings)
+        #expect(them.map(\.ending) == themEndings)
+        #expect(log.possessions().first?.ending == PossessionEnding.ballOut)
+        #expect(log.possessions().count == 3)
+    }
+
+    @Test func penaltyScored() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.penalty, team: .us, at: 10)                    // we win a penalty
+        log.record(.restart, team: nil, at: 40)
+        log.record(.goal, team: .us, at: 40)                        // Goal in the penalty box
+        log.endPeriod(at: 60)
+
+        let stats = log.stats()
+        #expect(stats.us.penaltiesWon == 1)
+        #expect(stats.us.penaltiesScored == 1)
+        #expect(stats.us.shots == 1)
+        #expect(stats.us.shotsOnTarget == 1)
+        #expect(stats.us.goals == 1)
+        #expect(stats.them.fouls == 1)                              // the penalty is their foul
+        #expect(log.sequences().first?.ending == SequenceEnding.penaltyWon)
+        #expect(log.possessions().count == 1)                       // we keep the possession
+    }
+
+    @Test func penaltySavedAndMissed() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.penalty, team: .them, at: 10)                   // they win one while we have the ball
+        log.record(.restart, team: nil, at: 20)
+        log.record(.shot, team: .them, detail: .onTarget, at: 20)   // saved
+        log.record(.possession, team: .us, at: 25)                  // our keeper holds it
+        log.record(.penalty, team: .us, at: 30)
+        log.record(.restart, team: nil, at: 40)
+        log.record(.shot, team: .us, detail: .offTarget, at: 40)    // missed
+        if case let .awaitingRestart(team, _, _) = log.ballState(at: 45) {
+            #expect(team == .them)                                  // goal kick for them
+        } else {
+            Issue.record("Expected a goal kick for them after the missed penalty")
+        }
+        log.endPeriod(at: 60)
+
+        let stats = log.stats()
+        #expect(stats.them.penaltiesWon == 1)
+        #expect(stats.them.penaltiesScored == 0)
+        #expect(stats.them.shotsOnTarget == 1)
+        #expect(stats.us.penaltiesWon == 1)
+        #expect(stats.us.penaltiesScored == 0)
+        #expect(stats.us.shots == 1)
+        #expect(stats.us.shotsOnTarget == 0)
+        #expect(stats.us.fouls == 1)
+        #expect(stats.them.fouls == 1)
+        #expect(log.sequences().first?.ending == SequenceEnding.foulCommitted)
+    }
+
+    @Test func oldSavedMatchWithoutPenaltyTimeoutStillOpens() throws {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.endPeriod(at: 10)
+        // Remove the new field, as in a match saved before penalties existed.
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(log)) as! [String: Any]
+        var timeouts = json["restartTimeouts"] as! [String: Any]
+        timeouts.removeValue(forKey: "penalty")
+        json["restartTimeouts"] = timeouts
+        let old = try JSONSerialization.data(withJSONObject: json)
+
+        let decoded = try JSONDecoder().decode(MatchLog.self, from: old)
+        #expect(decoded.restartTimeouts.penalty == 75)
+        #expect(decoded.restartTimeouts.throwIn == 10)              // saved values are kept
+        #expect(decoded.events.count == 1)
+    }
+
+    @Test func shotAndGoalTappedTogetherCountOnce() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.shot, team: .us, detail: .onTarget, at: 10)
+        log.record(.goal, team: .us, at: 11)
+        log.endPeriod(at: 20)
+        let stats = log.stats()
+        #expect(stats.us.shots == 1)
+        #expect(stats.us.shotsOnTarget == 1)
+        #expect(stats.us.goals == 1)
+        let ps = log.possessions()
+        #expect(ps[0].shots == 1)
+        #expect(ps[0].ending == PossessionEnding.goal)
+    }
+
+    @Test func windowEdges() {
+        let full = MatchLog.windowEdges(periodLength: 2850, windowLength: 900, regularLength: 2700)
+        let short = MatchLog.windowEdges(periodLength: 1228, windowLength: 300, regularLength: 2700)
+        let exact = MatchLog.windowEdges(periodLength: 2700, windowLength: 900, regularLength: 2700)
+        let expectedFull: [TimeInterval] = [0, 900, 1800, 2850]
+        let expectedShort: [TimeInterval] = [0, 300, 600, 900, 1228]
+        let expectedExact: [TimeInterval] = [0, 900, 1800, 2700]
+        #expect(full == expectedFull)      // stoppage time goes into the last window
+        #expect(short == expectedShort)    // a 28 s leftover is merged into the previous window
+        #expect(exact == expectedExact)
+    }
+
+    @Test func timeSplitPerWindowIncludesDeadBall() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.possession, team: .them, at: 600)
+        log.record(.deadBall, team: nil, at: 900)
+        log.record(.possession, team: .us, at: 1000)
+        log.endPeriod(at: 1200)
+        let w = log.timeInWindows(period: 1, edges: [0, 600, 1200])
+        #expect(w.count == 2)
+        #expect(w[0].us == 600)
+        #expect(w[1].them == 300)
+        #expect(w[1].dead == 100)
+        #expect(w[1].us == 200)
     }
 }
 
@@ -606,6 +862,94 @@ struct CodableTests {
         log.undo()   // include an undone tap
         let data = try JSONEncoder().encode(log)
         let decoded = try JSONDecoder().decode(MatchLog.self, from: data)
+        #expect(decoded == log)
+    }
+}
+
+@Suite("Experiment tags: thirds, long ball, substitution")
+struct ExperimentTagTests {
+    @Test func markersDontChangePossessionOrStats() {
+        var plain = MatchLog(restartTimeouts: .v1)
+        plain.startPeriod()
+        plain.record(.kickOff, team: .us, at: 0)
+        plain.record(.pass, team: .us, detail: .completed, at: 5)
+        plain.record(.pass, team: .us, detail: .failed, at: 12)
+        plain.endPeriod(at: 30)
+
+        var tagged = MatchLog(restartTimeouts: .v1)
+        tagged.startPeriod()
+        tagged.record(.kickOff, team: .us, at: 0)
+        tagged.record(.zone, team: .us, detail: .attackingThird, at: 3)
+        tagged.record(.pass, team: .us, detail: .completed, at: 5)
+        tagged.record(.longBall, team: .us, at: 11)
+        tagged.record(.pass, team: .us, detail: .failed, at: 12)
+        tagged.record(.substitution, team: .them, at: 20)
+        tagged.endPeriod(at: 30)
+
+        #expect(tagged.segments() == plain.segments())
+        #expect(tagged.stats() == plain.stats())
+    }
+
+    @Test func zoneTapsSetTheThirdFromMyTeamsSide() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        #expect(log.pitchThird(at: 1) == .middle)
+        // My team is away (.them): its attacking third is the home end.
+        log.record(.zone, team: .them, detail: .attackingThird, at: 10)
+        #expect(log.pitchThird(at: 10) == .usEnd)
+        log.record(.zone, team: .them, detail: .defensiveThird, at: 20)
+        #expect(log.pitchThird(at: 25) == .themEnd)
+        #expect(PitchThird.usEnd.detail(from: .them) == .attackingThird)
+        #expect(PitchThird.usEnd.detail(from: .us) == .defensiveThird)
+    }
+
+    @Test func setPiecesMoveTheThirdAutomatically() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.goalKick, team: .us, at: 10)
+        #expect(log.pitchThird(at: 10) == .usEnd)          // our goal kick → our end
+        log.record(.goalKick, team: .them, at: 40)
+        #expect(log.pitchThird(at: 40) == .themEnd)        // their goal kick → their end
+        log.record(.corner, team: .us, at: 70)
+        #expect(log.pitchThird(at: 70) == .themEnd)        // our corner → their end
+        log.record(.corner, team: .them, at: 100)
+        #expect(log.pitchThird(at: 100) == .usEnd)         // their corner → our end
+        log.record(.penalty, team: .us, at: 130)
+        #expect(log.pitchThird(at: 130) == .themEnd)
+        log.record(.goal, team: .us, at: 135)
+        #expect(log.pitchThird(at: 135) == .middle)        // goal → kick-off in the middle
+    }
+
+    @Test func undoneZoneTapIsIgnored() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.zone, team: .us, detail: .attackingThird, at: 5)
+        log.undo()
+        #expect(log.pitchThird(at: 6) == .middle)
+    }
+
+    @Test func zoneTapAfterPenaltyDoesNotHideTheScore() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .them, at: 0)
+        log.record(.penalty, team: .us, at: 10)
+        log.record(.zone, team: .us, detail: .attackingThird, at: 12)
+        log.record(.restart, team: nil, at: 40)
+        log.record(.goal, team: .us, at: 40)
+        log.endPeriod(at: 60)
+        #expect(log.stats().us.penaltiesScored == 1)
+    }
+
+    @Test func newTypesRoundTripThroughJSON() throws {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.zone, team: .us, detail: .middleThird, at: 1)
+        log.record(.longBall, team: .us, at: 2)
+        log.record(.substitution, team: .them, at: 3)
+        let decoded = try JSONDecoder().decode(MatchLog.self, from: JSONEncoder().encode(log))
         #expect(decoded == log)
     }
 }

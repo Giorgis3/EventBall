@@ -9,12 +9,19 @@ import EventBallCore
 enum MatchExport {
 
     /// Writes both files to a temporary folder and returns their URLs.
+    /// For an unreadable match: only the raw stored data (`…-raw.json`), unchanged.
     static func writeFiles(for match: Match) throws -> [URL] {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("EventBallExport-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
         let base = fileBaseName(for: match)
+        // A match this version can't read: hand over the stored data exactly as it is.
+        guard match.isReadable else {
+            let rawURL = folder.appendingPathComponent("\(base)-raw.json")
+            try match.logData.write(to: rawURL, options: .atomic)
+            return [rawURL]
+        }
         let jsonURL = folder.appendingPathComponent("\(base).json")
         let csvURL = folder.appendingPathComponent("\(base)-events.csv")
         try json(for: match).write(to: jsonURL, options: .atomic)
@@ -122,7 +129,7 @@ enum MatchExport {
         String(format: "%.3f", value)
     }
 
-    private static func escape(_ field: String) -> String {
+    nonisolated private static func escape(_ field: String) -> String {
         if field.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" }) {
             return "\"" + field.replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
@@ -146,11 +153,17 @@ enum MatchExport {
     }
 
     /// "A.O. Kalamakiou" → "AO_Kalamakiou"
+    /// ASCII-only file name part: Greek → Latin, accents removed, spaces → "_". Falls back to "Team".
     private static func safeName(_ name: String) -> String {
-        let kept = name.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }
-        return String(String.UnicodeScalarView(kept))
+        let latin = name.applyingTransform(.toLatin, reverse: false) ?? name
+        let plain = latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
+        let kept = plain.unicodeScalars.filter {
+            $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == " ")
+        }
+        let result = String(String.UnicodeScalarView(kept))
             .split(separator: " ")
             .joined(separator: "_")
+        return result.isEmpty ? "Team" : result
     }
 
     static func fileBaseName(for match: Match) -> String {

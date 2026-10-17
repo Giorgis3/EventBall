@@ -17,3 +17,7 @@ Packages/
 # Misc
 *.log
 *.swp
+
+# Private notes for Claude
+CLAUDE.md
+EventBall-sample-match.xlsx

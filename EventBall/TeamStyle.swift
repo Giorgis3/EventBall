@@ -35,6 +35,10 @@ extension EventType {
         case .card: return "Card"
         case .restart: return "Restart"
         case .deadBall: return "Dead ball"
+        case .penalty: return "Penalty"
+        case .longBall: return "Long ball"
+        case .substitution: return "Substitution"
+        case .zone: return "Third"
         }
     }
 }
@@ -49,6 +53,9 @@ extension EventDetail {
         case .red: return "red"
         case .completed: return "completed"
         case .failed: return "failed"
+        case .defensiveThird: return "1 · own third"
+        case .middleThird: return "2 · middle"
+        case .attackingThird: return "3 · final third"
         }
     }
 }

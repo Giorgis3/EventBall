@@ -152,6 +152,14 @@ public struct MatchLog: Codable, Hashable, Sendable {
         return MatchStats.compute(segments: segs, events: evs)
     }
 
+    /// The third the ball is in, in the running period at `time`: the latest zone tap or automatic zone.
+    /// `nil` if no period is running or nothing has set it yet.
+    public func pitchThird(at time: TimeInterval) -> PitchThird? {
+        guard let period = currentPeriod else { return nil }
+        let events = activeEvents.filter { $0.period == period && $0.time <= time }
+        return PossessionEngine.ordered(events).last(where: { $0.pitchThird != nil })?.pitchThird
+    }
+
     /// The ball state in the running period at `time` (`.dead` if no period is running).
     public func ballState(at time: TimeInterval) -> BallState {
         guard let period = currentPeriod else { return .dead }

@@ -7,6 +7,8 @@ import EventBallCore
 struct LiveTaggingView: View {
     @State private var model: LiveMatchModel
     @State private var confirmEndHalf = false
+    /// The team that just won a penalty: shows the Goal / Saved / Missed box.
+    @State private var penaltyTeam: Team?
 
     init(match: Match) {
         _model = State(initialValue: LiveMatchModel(match: match))
@@ -21,7 +23,9 @@ struct LiveTaggingView: View {
                     MomentumStrip(segments: model.segmentsForStrip(at: context.date),
                                   total: model.elapsed(at: context.date))
                         .frame(height: 14)
-                    deadBallBanner(visible: model.isDeadBall(at: context.date))
+                    deadBallBanner(visible: model.isDeadBall(at: context.date),
+                                   penalty: model.isPenaltyPending(at: context.date),
+                                   armed: model.isArmed)
                 }
             }
             // The team columns take all the remaining height, so the buttons are as big as possible.
@@ -29,6 +33,7 @@ struct LiveTaggingView: View {
                 teamColumn(.us)
                 teamColumn(.them)
             }
+            thirdsBar
             bottomBar
         }
         .padding()
@@ -39,17 +44,39 @@ struct LiveTaggingView: View {
             model.lastTapWasGoal ? .success : .impact(weight: .light)
         }
         // Keep the screen on while a half is running.
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = model.isRunning }
-        .onChange(of: model.isRunning) { _, running in
-            UIApplication.shared.isIdleTimerDisabled = running
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = model.isRunning || model.isArmed }
+        .onChange(of: model.isRunning || model.isArmed) { _, active in
+            UIApplication.shared.isIdleTimerDisabled = active
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
         // No way back to the list while a half is running (avoids leaving by accident).
-        .navigationBarBackButtonHidden(model.isRunning)
+        .navigationBarBackButtonHidden(model.isRunning || model.isArmed)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        // Report: available when the clock is stopped and at least one half has been played.
+        .toolbar {
+            if !model.isRunning && !model.isArmed && !model.log.periods.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        MatchReportView(match: model.match)
+                    } label: {
+                        Label("Report", systemImage: "chart.bar.doc.horizontal")
+                    }
+                }
+            }
+        }
         .confirmationDialog("End \(model.halfLabel)?", isPresented: $confirmEndHalf, titleVisibility: .visible) {
             Button("End half", role: .destructive) { model.endHalf() }
+        }
+        // Tap when the kick is taken. "Later" = tag it by hand (Restart, then Shot / Goal).
+        .confirmationDialog("Penalty – tap when it's taken",
+                            isPresented: Binding(get: { penaltyTeam != nil }, set: { if !$0 { penaltyTeam = nil } }),
+                            titleVisibility: .visible,
+                            presenting: penaltyTeam) { team in
+            Button("Goal") { model.penaltyKick(.goal, team: team) }
+            Button("Saved") { model.penaltyKick(.saved, team: team) }
+            Button("Missed") { model.penaltyKick(.missed, team: team) }
+            Button("Later", role: .cancel) {}
         }
     }
 
@@ -72,21 +99,25 @@ struct LiveTaggingView: View {
     }
 
     /// Shown while the ball is dead after a Dead ball tap. Space is always reserved so the layout doesn't jump.
-    private func deadBallBanner(visible: Bool) -> some View {
-        Text("DEAD BALL · tap the team that restarts")
+    private func deadBallBanner(visible: Bool, penalty: Bool, armed: Bool) -> some View {
+        Text(armed ? "Tap the team that kicks off"
+             : penalty ? "PENALTY · waiting for the kick" : "DEAD BALL · tap the team that restarts")
             .font(.subheadline.bold())
             .foregroundStyle(.black)
             .frame(maxWidth: .infinity, minHeight: 30)
             .background(Color.yellow, in: RoundedRectangle(cornerRadius: 8))
-            .opacity(visible ? 1 : 0)
-            .accessibilityHidden(!visible)
+            .opacity(visible || penalty || armed ? 1 : 0)
+            .accessibilityHidden(!(visible || penalty || armed))
     }
 
     // MARK: Team column
 
     private func teamColumn(_ team: Team) -> some View {
         VStack(spacing: 8) {
+            // The team button also works while armed: that tap is the kick-off.
             possessionButton(team)
+                .disabled(!(model.isRunning || model.isArmed))
+                .opacity(model.isRunning || model.isArmed ? 1 : 0.4)
             Grid(horizontalSpacing: 6, verticalSpacing: 6) {
                 GridRow {
                     eventButton("Throw-in", .throwIn, team)
@@ -100,11 +131,14 @@ struct LiveTaggingView: View {
                     shotMenu(team)
                     eventButton("Goal", .goal, team)
                 }
+                GridRow {
+                    eventButton("Long ball", .longBall, team)
+                    moreMenu(team)
+                }
             }
-            moreMenu(team)
+            .disabled(!model.isRunning)
+            .opacity(model.isRunning ? 1 : 0.4)
         }
-        .disabled(!model.isRunning)
-        .opacity(model.isRunning ? 1 : 0.4)
     }
 
     /// Tap: kick-off / restart / won the ball / completed pass (see LiveMatchModel.tapPossession).
@@ -137,7 +171,7 @@ struct LiveTaggingView: View {
             isAwaitingRestart = true
             let remaining = max(0, Int((resumeAt - model.elapsed(at: now)).rounded(.up)))
             subtitle = "▶ RESTART \(remaining)s"
-        } else if model.isRunning && !model.hasEventsInCurrentHalf {
+        } else if model.isArmed || (model.isRunning && !model.hasEventsInCurrentHalf) {
             subtitle = "Kick-off"
         } else if isOwner {
             subtitle = "● on ball"
@@ -197,6 +231,11 @@ struct LiveTaggingView: View {
     private func moreMenu(_ team: Team) -> some View {
         Menu {
             Button("Offside") { model.tag(.offside, team: team) }
+            Button("Penalty") {
+                model.tag(.penalty, team: team)
+                penaltyTeam = team
+            }
+            Button("Substitution") { model.tag(.substitution, team: team) }
             Button("Yellow card") { model.tag(.card, team: team, detail: .yellow) }
             Button("Red card") { model.tag(.card, team: team, detail: .red) }
         } label: {
@@ -204,6 +243,56 @@ struct LiveTaggingView: View {
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
+    }
+
+    // MARK: Thirds
+
+    /// Where the ball is: three buttons laid out like the pitch (home end on the left, like the team columns).
+    /// Numbered from my team: 1 = our end, 3 = their end. The lit one is the current third;
+    /// goal kicks, corners, penalties, kick-off and goals move it automatically.
+    private var thirdsBar: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let current = model.currentThird(at: context.date)
+            HStack(spacing: 6) {
+                ForEach(PitchThird.allCases, id: \.self) { third in
+                    thirdButton(third, isCurrent: third == current)
+                }
+            }
+        }
+        .disabled(!model.isRunning)
+        .opacity(model.isRunning ? 1 : 0.4)
+    }
+
+    private func thirdButton(_ third: PitchThird, isCurrent: Bool) -> some View {
+        let number: String
+        switch third.detail(from: model.myTeam) {
+        case .defensiveThird: number = "1"
+        case .attackingThird: number = "3"
+        default: number = "2"
+        }
+        return Button {
+            model.tagThird(third)
+        } label: {
+            Text(number)
+                .font(.title3.bold())
+                .foregroundStyle(isCurrent ? .black : .white)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(isCurrent ? Color.green : Color.white.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(thirdOutline(third), lineWidth: 2))
+                .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ball in third \(number)")
+    }
+
+    /// Outline = the team whose goal is at that end (home left, away right); middle is neutral.
+    private func thirdOutline(_ third: PitchThird) -> Color {
+        switch third {
+        case .usEnd: return Team.us.style.fill
+        case .themEnd: return Team.them.style.fill
+        case .middle: return Color.gray
+        }
     }
 
     // MARK: Bottom bar
@@ -240,9 +329,17 @@ struct LiveTaggingView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
+                } else if model.isArmed {
+                    Button {
+                        model.cancelArm()
+                    } label: {
+                        Label("Cancel", systemImage: "xmark.circle")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
                 } else if model.canStartHalf {
                     Button {
-                        model.startHalf()
+                        model.armHalf()
                     } label: {
                         Label(model.nextHalf == 1 ? "Start 1st half" : model.nextHalf == 2 ? "Start 2nd half" : "Start period \(model.nextHalf)",
                               systemImage: "play.circle.fill")
