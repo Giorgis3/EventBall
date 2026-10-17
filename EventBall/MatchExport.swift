@@ -153,11 +153,17 @@ enum MatchExport {
     }
 
     /// "A.O. Kalamakiou" → "AO_Kalamakiou"
+    /// ASCII-only file name part: Greek → Latin, accents removed, spaces → "_". Falls back to "Team".
     private static func safeName(_ name: String) -> String {
-        let kept = name.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == " " }
-        return String(String.UnicodeScalarView(kept))
+        let latin = name.applyingTransform(.toLatin, reverse: false) ?? name
+        let plain = latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
+        let kept = plain.unicodeScalars.filter {
+            $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == " ")
+        }
+        let result = String(String.UnicodeScalarView(kept))
             .split(separator: " ")
             .joined(separator: "_")
+        return result.isEmpty ? "Team" : result
     }
 
     static func fileBaseName(for match: Match) -> String {
