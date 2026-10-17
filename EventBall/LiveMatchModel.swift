@@ -15,6 +15,9 @@ final class LiveMatchModel {
     private(set) var tapCount = 0
     /// Whether the most recent tap was a goal (gets a stronger vibration).
     private(set) var lastTapWasGoal = false
+    /// "Start half" was pressed: waiting for the kick-off tap, which starts the clock.
+    /// Not saved: if the app closes while armed, just press Start again.
+    private(set) var isArmed = false
 
     init(match: Match) {
         self.match = match
@@ -58,6 +61,7 @@ final class LiveMatchModel {
 
     /// The clock shown at the top of the screen.
     func clockLabel(at date: Date) -> String {
+        if isArmed { return matchClock(0, half: nextHalf) }
         guard let half = currentHalf ?? log.periods.last?.index else { return clockText(0) }
         return matchClock(elapsed(at: date), half: half)
     }
@@ -65,15 +69,32 @@ final class LiveMatchModel {
     func name(of team: Team) -> String { match.name(of: team) }
 
     /// Two halves for now; extra time can come with match setup later.
-    var canStartHalf: Bool { !isRunning && nextHalf <= 2 }
+    var canStartHalf: Bool { !isRunning && !isArmed && nextHalf <= 2 }
 
     func elapsed(at date: Date) -> TimeInterval {
         guard let start = halfStartedAt else { return log.periods.last?.length ?? 0 }
         return max(0, date.timeIntervalSince(start))
     }
 
-    func startHalf(now: Date = .now) {
-        guard canStartHalf, log.startPeriod(startedAt: now) != nil else { return }
+    /// "Start half": the clock waits for the kick-off tap.
+    func armHalf() {
+        guard canStartHalf else { return }
+        isArmed = true
+        lastTapWasGoal = false
+        tapCount += 1
+    }
+
+    /// Start pressed by mistake: back to waiting, nothing recorded.
+    func cancelArm() {
+        isArmed = false
+    }
+
+    /// The kick-off tap: starts the half now, with the kick-off at 0:00.
+    private func kickOff(_ team: Team, now: Date) {
+        guard isArmed else { return }
+        isArmed = false
+        guard log.startPeriod(startedAt: now) != nil else { return }
+        log.record(.kickOff, team: team, at: 0, recordedAt: now)
         persist()
         lastTapWasGoal = false
         tapCount += 1
@@ -102,6 +123,10 @@ final class LiveMatchModel {
     /// kick-off (first tap of the half), restart (this team was awarded a restart),
     /// "this team won the ball", or – with passes on and this team on the ball – a completed pass.
     func tapPossession(_ team: Team, now: Date = .now) {
+        if isArmed {
+            kickOff(team, now: now)
+            return
+        }
         guard isRunning else { return }
         let state = log.ballState(at: elapsed(at: now))
         if case let .awaitingRestart(awarded, _, _) = state, awarded == team {
@@ -203,6 +228,7 @@ final class LiveMatchModel {
     }
 
     var halfLabel: String {
+        if isArmed { return nextHalf == 1 ? "1st half" : nextHalf == 2 ? "2nd half" : "Period \(nextHalf)" }
         if let half = currentHalf {
             switch half {
             case 1: return "1st half"
