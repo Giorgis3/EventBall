@@ -32,6 +32,7 @@ struct LiveTaggingView: View {
                 teamColumn(.us)
                 teamColumn(.them)
             }
+            thirdsBar
             bottomBar
         }
         .padding()
@@ -125,8 +126,11 @@ struct LiveTaggingView: View {
                     shotMenu(team)
                     eventButton("Goal", .goal, team)
                 }
+                GridRow {
+                    eventButton("Long ball", .longBall, team)
+                    moreMenu(team)
+                }
             }
-            moreMenu(team)
         }
         .disabled(!model.isRunning)
         .opacity(model.isRunning ? 1 : 0.4)
@@ -226,6 +230,7 @@ struct LiveTaggingView: View {
                 model.tag(.penalty, team: team)
                 penaltyTeam = team
             }
+            Button("Substitution") { model.tag(.substitution, team: team) }
             Button("Yellow card") { model.tag(.card, team: team, detail: .yellow) }
             Button("Red card") { model.tag(.card, team: team, detail: .red) }
         } label: {
@@ -233,6 +238,56 @@ struct LiveTaggingView: View {
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
+    }
+
+    // MARK: Thirds
+
+    /// Where the ball is: three buttons laid out like the pitch (home end on the left, like the team columns).
+    /// Numbered from my team: 1 = our end, 3 = their end. The lit one is the current third;
+    /// goal kicks, corners, penalties, kick-off and goals move it automatically.
+    private var thirdsBar: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let current = model.currentThird(at: context.date)
+            HStack(spacing: 6) {
+                ForEach(PitchThird.allCases, id: \.self) { third in
+                    thirdButton(third, isCurrent: third == current)
+                }
+            }
+        }
+        .disabled(!model.isRunning)
+        .opacity(model.isRunning ? 1 : 0.4)
+    }
+
+    private func thirdButton(_ third: PitchThird, isCurrent: Bool) -> some View {
+        let number: String
+        switch third.detail(from: model.myTeam) {
+        case .defensiveThird: number = "1"
+        case .attackingThird: number = "3"
+        default: number = "2"
+        }
+        return Button {
+            model.tagThird(third)
+        } label: {
+            Text(number)
+                .font(.title3.bold())
+                .foregroundStyle(isCurrent ? .black : .white)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(isCurrent ? Color.green : Color.white.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(thirdOutline(third), lineWidth: 2))
+                .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ball in third \(number)")
+    }
+
+    /// Outline = the team whose goal is at that end (home left, away right); middle is neutral.
+    private func thirdOutline(_ third: PitchThird) -> Color {
+        switch third {
+        case .usEnd: return Team.us.style.fill
+        case .themEnd: return Team.them.style.fill
+        case .middle: return Color.gray
+        }
     }
 
     // MARK: Bottom bar

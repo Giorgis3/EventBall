@@ -119,7 +119,7 @@ public struct MatchStats: Hashable, Sendable {
                 stats[team].penaltiesWon += 1
                 stats[team.opponent].fouls += 1
                 if penaltyWasScored(event, in: events) { stats[team].penaltiesScored += 1 }
-            case .kickOff, .possession, .restart, .deadBall:
+            case .kickOff, .possession, .restart, .deadBall, .longBall, .substitution, .zone:
                 break
             }
         }
@@ -134,7 +134,7 @@ extension MatchStats {
         guard let team = penalty.team else { return false }
         let ordered = PossessionEngine.ordered(events.filter { $0.period == penalty.period })
         guard let index = ordered.firstIndex(where: { $0.id == penalty.id }) else { return false }
-        for event in ordered[(index + 1)...] where event.type != .restart && event.type != .card {
+        for event in ordered[(index + 1)...] where event.type != .restart && event.type != .card && !event.type.isMarker {
             if event.type == .goal && event.team == team { return true }
             if event.type == .shot && event.team == team && event.detail == .onTarget { continue }
             return false

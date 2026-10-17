@@ -136,6 +136,20 @@ final class LiveMatchModel {
         tapCount += 1
     }
 
+    /// The team the thirds are named from (1 = its own end, 3 = the opponent's end).
+    var myTeam: Team { match.myTeamIsHome ? .us : .them }
+
+    /// Zone button: the ball is now in this third (stays until the next zone tap or set piece).
+    func tagThird(_ third: PitchThird, now: Date = .now) {
+        tag(.zone, team: myTeam, detail: third.detail(from: myTeam), now: now)
+    }
+
+    /// The third the ball is in now (from zone taps and set pieces).
+    func currentThird(at date: Date) -> PitchThird? {
+        guard isRunning else { return nil }
+        return log.pitchThird(at: elapsed(at: date))
+    }
+
     /// Swipe up on a team button: that team lost the ball with a pass.
     func failedPass(_ team: Team, now: Date = .now) {
         guard isRunning, countPasses else { return }
@@ -154,7 +168,8 @@ final class LiveMatchModel {
 
     var hasEventsInCurrentHalf: Bool {
         guard let half = currentHalf else { return false }
-        return log.activeEvents.contains { $0.period == half }
+        // Zone and substitution taps don't count: the first team tap is still the kick-off.
+        return log.activeEvents.contains { $0.period == half && !$0.type.isMarker }
     }
 
     var lastEvent: MatchEvent? { log.activeEvents.last }
@@ -166,7 +181,8 @@ final class LiveMatchModel {
 
     /// A penalty was given and the kick hasn't been tagged yet.
     func isPenaltyPending(at date: Date) -> Bool {
-        guard isRunning, lastEvent?.type == .penalty else { return false }
+        let lastPlay = log.activeEvents.last(where: { !$0.type.isMarker })
+        guard isRunning, lastPlay?.type == .penalty else { return false }
         if case .awaitingRestart = ballState(at: date) { return true }
         return false
     }

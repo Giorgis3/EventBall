@@ -865,3 +865,91 @@ struct CodableTests {
         #expect(decoded == log)
     }
 }
+
+@Suite("Experiment tags: thirds, long ball, substitution")
+struct ExperimentTagTests {
+    @Test func markersDontChangePossessionOrStats() {
+        var plain = MatchLog(restartTimeouts: .v1)
+        plain.startPeriod()
+        plain.record(.kickOff, team: .us, at: 0)
+        plain.record(.pass, team: .us, detail: .completed, at: 5)
+        plain.record(.pass, team: .us, detail: .failed, at: 12)
+        plain.endPeriod(at: 30)
+
+        var tagged = MatchLog(restartTimeouts: .v1)
+        tagged.startPeriod()
+        tagged.record(.kickOff, team: .us, at: 0)
+        tagged.record(.zone, team: .us, detail: .attackingThird, at: 3)
+        tagged.record(.pass, team: .us, detail: .completed, at: 5)
+        tagged.record(.longBall, team: .us, at: 11)
+        tagged.record(.pass, team: .us, detail: .failed, at: 12)
+        tagged.record(.substitution, team: .them, at: 20)
+        tagged.endPeriod(at: 30)
+
+        #expect(tagged.segments() == plain.segments())
+        #expect(tagged.stats() == plain.stats())
+    }
+
+    @Test func zoneTapsSetTheThirdFromMyTeamsSide() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        #expect(log.pitchThird(at: 1) == .middle)
+        // My team is away (.them): its attacking third is the home end.
+        log.record(.zone, team: .them, detail: .attackingThird, at: 10)
+        #expect(log.pitchThird(at: 10) == .usEnd)
+        log.record(.zone, team: .them, detail: .defensiveThird, at: 20)
+        #expect(log.pitchThird(at: 25) == .themEnd)
+        #expect(PitchThird.usEnd.detail(from: .them) == .attackingThird)
+        #expect(PitchThird.usEnd.detail(from: .us) == .defensiveThird)
+    }
+
+    @Test func setPiecesMoveTheThirdAutomatically() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.goalKick, team: .us, at: 10)
+        #expect(log.pitchThird(at: 10) == .usEnd)          // our goal kick → our end
+        log.record(.goalKick, team: .them, at: 40)
+        #expect(log.pitchThird(at: 40) == .themEnd)        // their goal kick → their end
+        log.record(.corner, team: .us, at: 70)
+        #expect(log.pitchThird(at: 70) == .themEnd)        // our corner → their end
+        log.record(.corner, team: .them, at: 100)
+        #expect(log.pitchThird(at: 100) == .usEnd)         // their corner → our end
+        log.record(.penalty, team: .us, at: 130)
+        #expect(log.pitchThird(at: 130) == .themEnd)
+        log.record(.goal, team: .us, at: 135)
+        #expect(log.pitchThird(at: 135) == .middle)        // goal → kick-off in the middle
+    }
+
+    @Test func undoneZoneTapIsIgnored() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .us, at: 0)
+        log.record(.zone, team: .us, detail: .attackingThird, at: 5)
+        log.undo()
+        #expect(log.pitchThird(at: 6) == .middle)
+    }
+
+    @Test func zoneTapAfterPenaltyDoesNotHideTheScore() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .them, at: 0)
+        log.record(.penalty, team: .us, at: 10)
+        log.record(.zone, team: .us, detail: .attackingThird, at: 12)
+        log.record(.restart, team: nil, at: 40)
+        log.record(.goal, team: .us, at: 40)
+        log.endPeriod(at: 60)
+        #expect(log.stats().us.penaltiesScored == 1)
+    }
+
+    @Test func newTypesRoundTripThroughJSON() throws {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.zone, team: .us, detail: .middleThird, at: 1)
+        log.record(.longBall, team: .us, at: 2)
+        log.record(.substitution, team: .them, at: 3)
+        let decoded = try JSONDecoder().decode(MatchLog.self, from: JSONEncoder().encode(log))
+        #expect(decoded == log)
+    }
+}

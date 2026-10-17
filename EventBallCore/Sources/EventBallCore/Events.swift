@@ -18,6 +18,10 @@ public enum Team: String, Codable, Hashable, Sendable, CaseIterable {
 /// - `restart`: the team restarting play, or `nil` = the team that was awarded the restart.
 /// - `penalty`: the team that won it and takes it (also counts as a foul by the other team).
 /// - `deadBall`: no team (`nil`).
+/// - `longBall`: the team that kicked it long (a marker: the outcome is the next tap, as usual).
+/// - `substitution`: the team that made the change.
+/// - `zone`: the ball moved to a third of the pitch. `team` = the team the third is named from
+///   (my team), `detail` = `defensiveThird` / `middleThird` / `attackingThird`.
 public enum EventType: String, Codable, Hashable, Sendable, CaseIterable {
     case kickOff
     case possession
@@ -33,6 +37,13 @@ public enum EventType: String, Codable, Hashable, Sendable, CaseIterable {
     case restart
     case deadBall
     case penalty
+    case longBall
+    case substitution
+    case zone
+
+    /// Markers that don't change play: they never count as the half's first tap and don't hide
+    /// the penalty box. (`longBall` is a real action, so it is not a marker.)
+    public var isMarker: Bool { self == .zone || self == .substitution }
 }
 
 /// Extra information for some event types: shot outcome, card color or pass outcome.
@@ -44,6 +55,9 @@ public enum EventDetail: String, Codable, Hashable, Sendable {
     case blocked
     case yellow
     case red
+    case defensiveThird
+    case middleThird
+    case attackingThird
 }
 
 /// One tap, stored as it happened. Everything else is derived from a list of these.
@@ -129,7 +143,7 @@ extension MatchEvent {
             // If it was a corner instead, tapping Corner overrides this.
             guard detail == .offTarget, let team else { return .unchanged }
             return .awaitRestart(team.opponent)
-        case .card:
+        case .card, .longBall, .substitution, .zone:
             return .unchanged
         case .kickOff, .possession:
             guard let team else { return .unchanged }
@@ -201,5 +215,47 @@ extension RestartTimeouts {
         offside = try c.decodeIfPresent(TimeInterval.self, forKey: .offside) ?? d.offside
         goal = try c.decodeIfPresent(TimeInterval.self, forKey: .goal) ?? d.goal
         penalty = try c.decodeIfPresent(TimeInterval.self, forKey: .penalty) ?? d.penalty
+    }
+}
+
+/// A third of the pitch, seen from the screen: home (`.us`, left column) defends the left end.
+public enum PitchThird: Int, Hashable, Sendable, CaseIterable {
+    case usEnd = 1
+    case middle = 2
+    case themEnd = 3
+
+    public static func defensive(of team: Team) -> PitchThird { team == .us ? .usEnd : .themEnd }
+    public static func attacking(of team: Team) -> PitchThird { team == .us ? .themEnd : .usEnd }
+
+    /// The `zone` event detail for this third, named from `team`'s point of view.
+    public func detail(from team: Team) -> EventDetail {
+        if self == .middle { return .middleThird }
+        return self == PitchThird.defensive(of: team) ? .defensiveThird : .attackingThird
+    }
+}
+
+extension MatchEvent {
+    /// The third this event puts the ball in, or `nil` if it says nothing about where the ball is.
+    /// Zone taps say it directly; some events set it automatically (never stored, always derived):
+    /// kick-off and goal → middle, goal kick → taker's defensive third, corner and penalty → taker's attacking third.
+    public var pitchThird: PitchThird? {
+        switch type {
+        case .zone:
+            guard let team else { return nil }
+            switch detail {
+            case .defensiveThird: return .defensive(of: team)
+            case .middleThird: return .middle
+            case .attackingThird: return .attacking(of: team)
+            default: return nil
+            }
+        case .kickOff, .goal:
+            return .middle
+        case .goalKick:
+            return team.map(PitchThird.defensive(of:))
+        case .corner, .penalty:
+            return team.map(PitchThird.attacking(of:))
+        default:
+            return nil
+        }
     }
 }
