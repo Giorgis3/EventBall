@@ -132,8 +132,8 @@ struct LiveTaggingView: View {
                     eventButton("Goal", .goal, team)
                 }
                 GridRow {
-                    eventButton("Long ball", .longBall, team)
                     moreMenu(team)
+                        .gridCellColumns(2)
                 }
             }
             .disabled(!model.isRunning)
@@ -247,27 +247,40 @@ struct LiveTaggingView: View {
 
     // MARK: Thirds
 
-    /// Where the ball is: three buttons laid out like the pitch (home end on the left, like the team columns).
-    /// Numbered from my team: 1 = our end, 3 = their end. The lit one is the current third;
-    /// goal kicks, corners, penalties, kick-off and goals move it automatically.
+    /// Where the ball is: three buttons laid out like the pitch as seen from the bench.
+    /// They swap ends at half-time (teams change ends); ⇄ flips them if they don't match the pitch.
+    /// Numbered from my team: 1 = our end, 3 = their end; the arrow on 3 shows which way we attack.
+    /// The lit one is the current third; goal kicks, corners, penalties, kick-off and goals move it automatically.
     private var thirdsBar: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { context in
             let current = model.currentThird(at: context.date)
+            let order = model.thirdsLeftToRight
             HStack(spacing: 6) {
-                ForEach(PitchThird.allCases, id: \.self) { third in
-                    thirdButton(third, isCurrent: third == current)
+                ForEach(Array(order.enumerated()), id: \.element) { index, third in
+                    thirdButton(third, isCurrent: third == current, isLeft: index == 0)
                 }
+                Button {
+                    model.flipThirds()
+                } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 44)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Swap the thirds left and right")
             }
         }
         .disabled(!model.isRunning)
         .opacity(model.isRunning ? 1 : 0.4)
     }
 
-    private func thirdButton(_ third: PitchThird, isCurrent: Bool) -> some View {
+    private func thirdButton(_ third: PitchThird, isCurrent: Bool, isLeft: Bool) -> some View {
         let number: String
         switch third.detail(from: model.myTeam) {
         case .defensiveThird: number = "1"
-        case .attackingThird: number = "3"
+        case .attackingThird: number = isLeft ? "← 3" : "3 →"
         default: number = "2"
         }
         return Button {
@@ -283,7 +296,7 @@ struct LiveTaggingView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Ball in third \(number)")
+        .accessibilityLabel("Ball in third \(number.filter(\.isNumber))")
     }
 
     /// Outline = the team whose goal is at that end (home left, away right); middle is neutral.

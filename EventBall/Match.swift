@@ -15,6 +15,9 @@ final class Match {
     /// Whether "my team" (from Settings) is the home team.
     var myTeamIsHome: Bool
     var halfLengthMinutes: Int
+    /// Thirds row on the tagging screen: `true` = mirrored in the 1st half (home end on the right).
+    /// The 2nd half is always the opposite, because teams change ends. Display only, not match data.
+    var thirdsFlipped: Bool = false
     /// The complete raw match (`MatchLog`) encoded as JSON.
     var logData: Data
 

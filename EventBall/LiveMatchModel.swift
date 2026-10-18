@@ -169,6 +169,23 @@ final class LiveMatchModel {
         tag(.zone, team: myTeam, detail: third.detail(from: myTeam), now: now)
     }
 
+    /// The half the screen is showing (running, armed, or the last one played).
+    private var displayHalf: Int { currentHalf ?? (isArmed ? nextHalf : (log.periods.last?.index ?? 1)) }
+
+    /// Thirds row as seen from the bench, left to right. Teams change ends at half-time,
+    /// so the 2nd half is the mirror of the 1st.
+    var thirdsLeftToRight: [PitchThird] {
+        let mirrored = match.thirdsFlipped != (displayHalf % 2 == 0)
+        let order: [PitchThird] = [.usEnd, .middle, .themEnd]
+        return mirrored ? order.reversed() : order
+    }
+
+    /// ⇄ button: the row didn't match the pitch. Flips this half (and the next one follows).
+    func flipThirds() {
+        match.thirdsFlipped.toggle()
+        try? match.modelContext?.save()
+    }
+
     /// The third the ball is in now (from zone taps and set pieces).
     func currentThird(at date: Date) -> PitchThird? {
         guard isRunning else { return nil }
