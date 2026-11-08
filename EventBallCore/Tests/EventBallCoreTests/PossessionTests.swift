@@ -953,3 +953,142 @@ struct ExperimentTagTests {
         #expect(decoded == log)
     }
 }
+
+/// A scripted half (2 minutes) for the thirds report, with known answers. My team = home (`.us`),
+/// so zone taps are named from `.us`: 1 = home end, 3 = away end.
+///
+///   0  kick-off us                 → middle (automatic)
+///  10  zone 3                      → we enter the final third
+///  20  possession them             → they win it in their own third
+///  30  zone 2
+///  40  possession us               → we win it…
+///  41  zone 3                      → …in their third (zone tapped within 2 s of winning it)
+///  50  shot us off target          → dead, waiting for them
+///  55  restart                     → them, still in their own third (a build-up)
+///  60  zone 2
+///  70  zone 1                      → they enter the final third
+///  80  corner them                 → our end (automatic), corner won
+///  90  restart                     → them, in the final third (not an entry)
+///  95  possession us               → we win it in our own third
+/// 105  pass us failed              → they win it in our third = we lose it in our own third
+/// 110  zone 2
+/// 120  end of half
+private func thirdsHalf(withUndoneTap: Bool = false) -> MatchLog {
+    var log = MatchLog(restartTimeouts: .v1)
+    log.startPeriod()
+    log.record(.kickOff, team: .us, at: 0)
+    log.record(.zone, team: .us, detail: .attackingThird, at: 10)
+    log.record(.possession, team: .them, at: 20)
+    log.record(.zone, team: .us, detail: .middleThird, at: 30)
+    log.record(.possession, team: .us, at: 40)
+    log.record(.zone, team: .us, detail: .attackingThird, at: 41)
+    log.record(.shot, team: .us, detail: .offTarget, at: 50)
+    log.record(.restart, team: nil, at: 55)
+    log.record(.zone, team: .us, detail: .middleThird, at: 60)
+    log.record(.zone, team: .us, detail: .defensiveThird, at: 70)
+    log.record(.corner, team: .them, at: 80)
+    log.record(.restart, team: nil, at: 90)
+    log.record(.possession, team: .us, at: 95)
+    log.record(.pass, team: .us, detail: .failed, at: 105)
+    log.record(.zone, team: .us, detail: .middleThird, at: 110)
+    if withUndoneTap {
+        log.record(.zone, team: .us, detail: .attackingThird, at: 115)
+        log.undo()
+    }
+    log.endPeriod(at: 120)
+    return log
+}
+
+@Suite("Thirds report")
+struct ThirdsReportTests {
+    let t = thirdsHalf().thirdsSummary()
+
+    @Test func ballInPlayTimePerThird() {
+        #expect(t.totalLiveTime == 105)
+        #expect(t.liveTime[.usEnd] == 30)
+        #expect(t.liveTime[.middle] == 41)
+        #expect(t.liveTime[.themEnd] == 34)
+        #expect(t.unknownTime == 0)
+        #expect(approx(t.share(of: .middle), 41.0 / 105))
+    }
+
+    @Test func timeOnTheBallPerThirdAndFieldTilt() {
+        #expect(t.time(.us, in: .usEnd) == 10)
+        #expect(t.time(.us, in: .middle) == 11)
+        #expect(t.time(.us, in: .themEnd) == 19)
+        #expect(t.time(.them, in: .themEnd) == 15)
+        #expect(t.time(.them, in: .middle) == 30)
+        #expect(t.time(.them, in: .usEnd) == 20)
+        #expect(approx(t.fieldTilt(.us), 19.0 / 39))
+        #expect(approx(t.fieldTilt(.them), 20.0 / 39))
+    }
+
+    @Test func finalThird() {
+        #expect(t.sequences(of: .us).count == 3)
+        #expect(t.sequences(of: .them).count == 4)
+        #expect(t.finalThirdSequences(of: .us).count == 2)
+        #expect(t.finalThirdSequences(of: .them).count == 3)
+        #expect(t.entries(of: .us) == 1)
+        #expect(t.entries(of: .them) == 1)
+        #expect(approx(t.finalThirdShare(of: .us), 2.0 / 3))
+        #expect(t.finalThirdSequences(of: .us).filter(\.sequence.hasShot).count == 1)
+        let endings = SequenceSummary(t.finalThirdSequences(of: .them).map(\.sequence)).endings
+        #expect(endings[.cornerWon] == 1)
+        #expect(endings[.opponentWonIt] == 1)
+        #expect(endings[.endOfHalf] == 1)
+    }
+
+    @Test func buildUpFromOwnThird() {
+        let us = t.buildUps(of: .us), them = t.buildUps(of: .them)
+        #expect(us.count == 1)
+        #expect(us.filter(\.reachedMiddleThird).isEmpty)
+        #expect(them.count == 2)
+        #expect(them.filter(\.reachedMiddleThird).count == 2)
+        #expect(them.filter(\.reachedFinalThird).count == 1)
+    }
+
+    @Test func whereTheBallWasWonAndLost() {
+        #expect(t.ballWonInOpenPlay(by: .us) == 2)
+        #expect(t.ballWon(by: .us, in: .themEnd) == 1)    // zone tapped right after winning it
+        #expect(t.ballWon(by: .us, in: .usEnd) == 1)
+        // After a restart (goal kick, corner) the ball is not "won": 2 of their 4 sequences.
+        #expect(t.ballWonInOpenPlay(by: .them) == 2)
+        #expect(t.ballWon(by: .them, in: .themEnd) == 1)  // their own third
+        #expect(t.ballWon(by: .them, in: .usEnd) == 1)    // = we lost it in our own third
+    }
+
+    @Test func zoneTapQuality() {
+        #expect(t.zoneTaps == 6)
+        #expect(t.staleTime == 10)                        // 100–110: nothing set since the corner at 80
+        #expect(approx(t.zoneTapsPerMinute, 6 / (105.0 / 60)))
+    }
+
+    @Test func undoneZoneTapIsIgnoredInTheReport() {
+        #expect(thirdsHalf(withUndoneTap: true).thirdsSummary() == t)
+    }
+
+    @Test func zonesAreNamedFromMyTeamWhenIAmAway() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.kickOff, team: .them, at: 0)
+        log.record(.zone, team: .them, detail: .attackingThird, at: 4)
+        log.endPeriod(at: 10)
+        let s = log.thirdsSummary()
+        #expect(s.liveTime[.middle] == 4)
+        #expect(s.liveTime[.usEnd] == 6)                  // away attacks the home end
+        #expect(s.fieldTilt(.them) == 1)
+    }
+
+    @Test func noThirdKnownYet() {
+        var log = MatchLog(restartTimeouts: .v1)
+        log.startPeriod()
+        log.record(.possession, team: .us, at: 0)
+        log.endPeriod(at: 30)
+        let s = log.thirdsSummary()
+        #expect(s.unknownTime == 30)
+        #expect(s.staleTime == 30)
+        #expect(s.share(of: .middle) == nil)
+        #expect(s.fieldTilt(.us) == nil)
+        #expect(s.sequences(of: .us).first?.startThird == nil)
+    }
+}
