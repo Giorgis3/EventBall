@@ -2,7 +2,7 @@ import SwiftUI
 import EventBallCore
 
 /// The after-match report (light). Same layout as the first coach report:
-/// score · ball in play · key numbers · who had the ball · time per window · passing.
+/// score · ball in play · key numbers · who had the ball · time per window · passing · thirds (when tagged).
 /// Our team (from Settings) is blue, the opponent orange.
 struct MatchReportView: View {
     let match: Match
@@ -82,6 +82,9 @@ struct MatchReportView: View {
         timeWindows(log, period: period)
         if log.passesTracked {
             passing(log, period: period)
+        }
+        if log.activeEvents.contains(where: { $0.type == .zone && (period == nil || $0.period == period) }) {
+            thirds(log, period: period)
         }
     }
 
@@ -419,6 +422,82 @@ struct MatchReportView: View {
         }
     }
 
+    // MARK: Thirds
+
+    /// From the thirds row: where the ball was, field tilt, final third, build-up, where the ball was won.
+    /// Shown only when zone taps were made. Thirds are stored from my team's side, so changing ends doesn't matter.
+    private func thirds(_ log: MatchLog, period: Int?) -> some View {
+        let t = log.thirdsSummary(period: period)
+        let pct: (Double?) -> String = { $0.map { "\(Int(($0 * 100).rounded()))%" } ?? "–" }
+        let share: (Int, Int) -> String = { part, all in
+            all > 0 ? "\(Int((Double(part) / Double(all) * 100).rounded()))%" : "–"
+        }
+        let inFinal: (Team) -> [ThirdsSequence] = { t.finalThirdSequences(of: $0) }
+        let fromBack: (Team) -> [ThirdsSequence] = { t.buildUps(of: $0) }
+        let finalCount: (Team) -> String = { "\(inFinal($0).count) (\(pct(t.finalThirdShare(of: $0))))" }
+        let withShot: (Team) -> String = { "\(inFinal($0).filter(\.sequence.hasShot).count)" }
+        let reachedMiddle: (Team) -> String = { share(fromBack($0).filter(\.reachedMiddleThird).count, fromBack($0).count) }
+        let reachedFinal: (Team) -> String = { share(fromBack($0).filter(\.reachedFinalThird).count, fromBack($0).count) }
+        let won: (Team, PitchThird) -> String = { "\(t.ballWon(by: $0, in: $1))" }
+        let endings = SequenceSummary(inFinal(mySide).map(\.sequence)).endings.sorted { $0.value > $1.value }
+        let maxEnding = max(endings.first?.value ?? 1, 1)
+        let perMinute = t.zoneTapsPerMinute.map { String(format: "%.1f", $0) } ?? "–"
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                sectionTitle("Where the ball was")
+                ThirdsBar(shares: PitchThird.allCases.map { t.share(of: $0) ?? 0 })
+                    .frame(height: 22)
+                HStack {
+                    Text("\(name(.us)) end").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Middle").frame(maxWidth: .infinity)
+                    Text("\(name(.them)) end").frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .font(.caption).foregroundStyle(ReportStyle.ink2).lineLimit(1)
+                Text("Field tilt").font(.subheadline.weight(.semibold)).padding(.top, 6)
+                ShareBar(home: t.time(.us, in: .attacking(of: .us)), away: t.time(.them, in: .attacking(of: .them)),
+                         homeColor: color(.us), awayColor: color(.them))
+                    .frame(height: 22)
+                Text("Share of the time on the ball in the attacking third (ball-in-play time only).")
+                    .font(.caption).foregroundStyle(ReportStyle.ink2)
+            }
+            VStack(spacing: 0) {
+                sectionTitle("Final third").frame(maxWidth: .infinity, alignment: .leading)
+                row("Entries into the final third", "\(t.entries(of: .us))", "\(t.entries(of: .them))")
+                row("Sequences in the final third", finalCount(.us), finalCount(.them))
+                row("…with a shot", withShot(.us), withShot(.them))
+            }
+            if !endings.isEmpty {
+                Text("How our final-third sequences ended").font(.caption).foregroundStyle(ReportStyle.ink2)
+                ForEach(endings, id: \.key) { ending, count in
+                    HStack(spacing: 8) {
+                        Text(endingLabel(ending)).font(.footnote).foregroundStyle(ReportStyle.ink2)
+                            .frame(width: 124, alignment: .leading)
+                        CountBar(value: count, max: maxEnding, color: color(mySide))
+                    }
+                }
+            }
+            VStack(spacing: 0) {
+                sectionTitle("Build-up from own third").frame(maxWidth: .infinity, alignment: .leading)
+                row("Sequences starting in own third", "\(fromBack(.us).count)", "\(fromBack(.them).count)")
+                row("…reached the middle third", reachedMiddle(.us), reachedMiddle(.them))
+                row("…reached the final third", reachedFinal(.us), reachedFinal(.them))
+            }
+            VStack(spacing: 0) {
+                sectionTitle("Where the ball was won").frame(maxWidth: .infinity, alignment: .leading)
+                row("Won in open play", "\(t.ballWonInOpenPlay(by: .us))", "\(t.ballWonInOpenPlay(by: .them))")
+                row("…in attacking third", won(.us, .attacking(of: .us)), won(.them, .attacking(of: .them)))
+                row("…in middle third", won(.us, .middle), won(.them, .middle))
+                row("…in own third", won(.us, .defensive(of: .us)), won(.them, .defensive(of: .them)))
+                // Lost in own third = the other team won it in its attacking third.
+                row("Lost in own third", won(.them, .attacking(of: .them)), won(.us, .attacking(of: .us)))
+            }
+            Text("Open play only: tackles, interceptions, loose balls and misplaced passes, not restarts. The third is where the ball was won (a zone tap within \(Int(MatchLog.zoneTapGrace)) s of winning it counts).")
+                .font(.caption).foregroundStyle(ReportStyle.ink2)
+            Text("Thirds data: \(t.zoneTaps) zone taps, \(perMinute) per minute of play. The lit third was more than \(Int(MatchLog.zoneStaleAfter)) s old for \(pct(t.staleShare)) of the time the ball was in play.")
+                .font(.caption2).foregroundStyle(ReportStyle.muted)
+        }
+    }
+
     // MARK: Shared
 
     private func sectionTitle(_ text: String) -> some View {
@@ -441,6 +520,8 @@ enum ReportStyle {
     static let blue = Color(red: 0x2a / 255, green: 0x78 / 255, blue: 0xd6 / 255)
     static let orange = Color(red: 0xeb / 255, green: 0x68 / 255, blue: 0x34 / 255)
     static let dead = Color(red: 0xd9 / 255, green: 0xd8 / 255, blue: 0xd3 / 255)
+    /// Middle third in the thirds bar (a shade darker than the ends).
+    static let thirdMiddle = Color(red: 0xc2 / 255, green: 0xc1 / 255, blue: 0xbb / 255)
     static let surface = Color(red: 0xfc / 255, green: 0xfc / 255, blue: 0xfb / 255)
     static let ink = Color(red: 0x0b / 255, green: 0x0b / 255, blue: 0x0b / 255)
     static let ink2 = Color(red: 0x52 / 255, green: 0x51 / 255, blue: 0x4e / 255)
@@ -516,6 +597,33 @@ struct ShareBar: View {
                     Text(label).font(.caption2.bold()).monospacedDigit().foregroundStyle(.white)
                 }
             }
+    }
+}
+
+/// Share of the ball-in-play time in each third, laid out like the pitch: home end left, away end right.
+struct ThirdsBar: View {
+    /// Home end, middle, away end (0…1).
+    let shares: [Double]
+
+    var body: some View {
+        GeometryReader { geo in
+            let usable = geo.size.width - 4   // two 2 pt gaps
+            HStack(spacing: 2) {
+                ForEach(Array(shares.enumerated()), id: \.offset) { index, share in
+                    let w = usable * CGFloat(share)
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(index == 1 ? ReportStyle.thirdMiddle : ReportStyle.dead)
+                        .frame(width: max(w, 0))
+                        .overlay {
+                            if w >= 34 {
+                                Text("\(Int((share * 100).rounded()))%")
+                                    .font(.caption2.bold()).monospacedDigit().foregroundStyle(ReportStyle.ink)
+                            }
+                        }
+                }
+            }
+        }
+        .accessibilityLabel("Where the ball was, by third")
     }
 }
 

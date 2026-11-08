@@ -313,3 +313,170 @@ enum ShotCounter {
         }
     }
 }
+
+// MARK: - Thirds (M7)
+
+/// A third of the pitch at a moment of the half: from a zone tap or a set piece (automatic).
+private struct ThirdMark {
+    let time: TimeInterval
+    let third: PitchThird
+    /// `true` for a tap on the thirds row, `false` for an automatic third (kick-off, goal kick, corner…).
+    let isTap: Bool
+}
+
+/// Where one sequence was played, from the thirds row and the automatic thirds of set pieces.
+public struct ThirdsSequence: Hashable, Sendable {
+    public var sequence: PlaySequence
+    /// The third the sequence started in (`nil` = not known yet). A zone tap right after the start
+    /// (within `MatchLog.zoneTapGrace`) wins over the third that was lit before ("tap the team, then the third").
+    public var startThird: PitchThird?
+    /// The third the ball was in when the sequence ended.
+    public var endThird: PitchThird?
+    /// Every third the ball was in during the sequence (start included).
+    public var thirds: Set<PitchThird>
+    /// The sequence began by winning the ball in open play: the other team's sequence had just ended
+    /// on a lost pass or lost on the ball (not after a restart).
+    public var wonInOpenPlay: Bool
+
+    public var team: Team { sequence.team }
+    public var reachedFinalThird: Bool { thirds.contains(.attacking(of: team)) }
+    /// Got into the final third after starting outside it (a sequence starting there, e.g. from a corner, is not an entry).
+    public var enteredFinalThird: Bool {
+        guard let startThird else { return false }
+        return reachedFinalThird && startThird != .attacking(of: team)
+    }
+    /// Build-up: the sequence started in the team's own third.
+    public var startedInOwnThird: Bool { startThird == .defensive(of: team) }
+    public var reachedMiddleThird: Bool { thirds.contains(.middle) || reachedFinalThird }
+}
+
+/// Thirds numbers for the report (whole match or one half). Times are ball-in-play seconds only.
+public struct ThirdsSummary: Hashable, Sendable {
+    /// Seconds with the ball in each third (both teams together).
+    public var liveTime: [PitchThird: TimeInterval] = [:]
+    /// Ball-in-play seconds before any third of the half was known.
+    public var unknownTime: TimeInterval = 0
+    /// Seconds on the ball per team in each third.
+    public var onTheBall: [Team: [PitchThird: TimeInterval]] = [:]
+    public var sequenceThirds: [ThirdsSequence] = []
+    /// Taps on the thirds row (automatic thirds not counted).
+    public var zoneTaps = 0
+    /// Ball-in-play seconds where the third had not been set for more than `MatchLog.zoneStaleAfter` (or never).
+    public var staleTime: TimeInterval = 0
+    public var totalLiveTime: TimeInterval = 0
+
+    public func time(_ team: Team, in third: PitchThird) -> TimeInterval { onTheBall[team]?[third] ?? 0 }
+
+    /// Share of the ball-in-play time (where the third is known) that the ball spent in `third`.
+    public func share(of third: PitchThird) -> Double? {
+        let known = liveTime.values.reduce(0, +)
+        return known > 0 ? (liveTime[third] ?? 0) / known : nil
+    }
+
+    /// Field tilt: `team`'s time on the ball in its attacking third, as a share of both teams' time on the ball
+    /// in their attacking thirds.
+    public func fieldTilt(_ team: Team) -> Double? {
+        let mine = time(team, in: .attacking(of: team))
+        let theirs = time(team.opponent, in: .attacking(of: team.opponent))
+        return mine + theirs > 0 ? mine / (mine + theirs) : nil
+    }
+
+    public func sequences(of team: Team) -> [ThirdsSequence] { sequenceThirds.filter { $0.team == team } }
+    public func finalThirdSequences(of team: Team) -> [ThirdsSequence] { sequences(of: team).filter(\.reachedFinalThird) }
+    public func entries(of team: Team) -> Int { sequences(of: team).filter(\.enteredFinalThird).count }
+
+    /// Share of the team's sequences that reached the final third.
+    public func finalThirdShare(of team: Team) -> Double? {
+        let all = sequences(of: team).count
+        return all > 0 ? Double(finalThirdSequences(of: team).count) / Double(all) : nil
+    }
+
+    public func buildUps(of team: Team) -> [ThirdsSequence] { sequences(of: team).filter(\.startedInOwnThird) }
+
+    public func ballWonInOpenPlay(by team: Team) -> Int { sequences(of: team).filter(\.wonInOpenPlay).count }
+    /// Ball won in open play by `team` with the ball in `third`. (Won by one team = lost by the other.)
+    public func ballWon(by team: Team, in third: PitchThird) -> Int {
+        sequences(of: team).filter { $0.wonInOpenPlay && $0.startThird == third }.count
+    }
+
+    public var zoneTapsPerMinute: Double? { totalLiveTime > 0 ? Double(zoneTaps) / (totalLiveTime / 60) : nil }
+    public var staleShare: Double? { totalLiveTime > 0 ? staleTime / totalLiveTime : nil }
+}
+
+extension MatchLog {
+    /// A zone tap this soon after a sequence starts gives its start third (habit: tap the team, then the third).
+    public static let zoneTapGrace: TimeInterval = 2
+    /// Data quality: the lit third counts as out of date after this long without a zone tap or set piece.
+    public static let zoneStaleAfter: TimeInterval = 20
+
+    /// Thirds numbers for the whole match or one period, derived from zone taps and set pieces.
+    /// Thirds are stored from my team's side, so this works the same whichever way the teams attacked.
+    public func thirdsSummary(period: Int? = nil, currentTime: TimeInterval? = nil) -> ThirdsSummary {
+        var summary = ThirdsSummary()
+        let active = activeEvents
+        for record in periods where period == nil || record.index == period {
+            let p = record.index
+            let periodEnd = end(of: record, currentTime: currentTime)
+            let periodEvents = PossessionEngine.ordered(active.filter { $0.period == p && $0.time <= periodEnd })
+            let marks = periodEvents.compactMap { e in
+                e.pitchThird.map { ThirdMark(time: e.time, third: $0, isTap: e.type == .zone) }
+            }
+            summary.zoneTaps += periodEvents.filter { $0.type == .zone }.count
+
+            for segment in segments(period: p, currentTime: currentTime) {
+                guard let owner = segment.owner else { continue }
+                summary.totalLiveTime += segment.duration
+                Self.addThirdsTime(of: segment, owner: owner, marks: marks, to: &summary)
+            }
+
+            var previous: PlaySequence?
+            for sequence in sequences(period: p, currentTime: currentTime) {
+                let won = previous.map {
+                    $0.team == sequence.team.opponent && $0.end == sequence.start
+                        && ($0.ending == .badPass || $0.ending == .opponentWonIt)
+                } ?? false
+                summary.sequenceThirds.append(Self.thirds(of: sequence, marks: marks, wonInOpenPlay: won))
+                previous = sequence
+            }
+        }
+        return summary
+    }
+
+    /// Splits one live segment over the thirds the ball was in, and adds the out-of-date time.
+    private static func addThirdsTime(of segment: PossessionSegment, owner: Team, marks: [ThirdMark],
+                                      to summary: inout ThirdsSummary) {
+        var i = marks.firstIndex { $0.time > segment.start } ?? marks.count
+        var current: ThirdMark? = i > 0 ? marks[i - 1] : nil
+        var t = segment.start
+        while t < segment.end {
+            let next = i < marks.count ? min(marks[i].time, segment.end) : segment.end
+            if next > t {
+                let span = next - t
+                if let third = current?.third {
+                    summary.liveTime[third, default: 0] += span
+                    summary.onTheBall[owner, default: [:]][third, default: 0] += span
+                } else {
+                    summary.unknownTime += span
+                }
+                let staleFrom = current.map { max(t, $0.time + zoneStaleAfter) } ?? t
+                if next > staleFrom { summary.staleTime += next - staleFrom }
+            }
+            t = next
+            guard i < marks.count, marks[i].time <= segment.end else { break }
+            current = marks[i]
+            i += 1
+        }
+    }
+
+    private static func thirds(of sequence: PlaySequence, marks: [ThirdMark], wonInOpenPlay: Bool) -> ThirdsSequence {
+        let graceEnd = min(sequence.start + zoneTapGrace, sequence.end)
+        let tappedRightAfter = marks.first { $0.isTap && $0.time > sequence.start && $0.time <= graceEnd }
+        let litAtStart = marks.last { $0.time <= sequence.start }
+        let start = tappedRightAfter?.third ?? litAtStart?.third
+        let during = marks.filter { $0.time > sequence.start && $0.time <= sequence.end }
+        var visited = Set(during.map(\.third))
+        if let start { visited.insert(start) }
+        return ThirdsSequence(sequence: sequence, startThird: start, endThird: during.last?.third ?? start,
+                              thirds: visited, wonInOpenPlay: wonInOpenPlay)
+    }
+}
